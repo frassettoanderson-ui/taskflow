@@ -462,7 +462,7 @@ def _midi_porta(trecho):
     raise ConnectionError(f"Porta MIDI '{trecho}' não encontrada (o loopMIDI está aberto?)")
 
 
-def _mtc_rodar(segundos, fps, porta):
+def _mtc_rodar(segundos, fps, porta, zerar=0.0):
     w = ctypes.windll.winmm
     idx, nome = _midi_porta(porta)
     h = ctypes.c_void_p()
@@ -480,10 +480,20 @@ def _mtc_rodar(segundos, fps, porta):
                         ("flags", ctypes.c_ulong), ("next", ctypes.c_void_p), ("res", ctypes.c_void_p), ("off", ctypes.c_ulong),
                         ("resv", ctypes.c_void_p * 8)]
         hd = HDR(ctypes.cast(sx, ctypes.c_void_p), 10)
-        if not w.midiOutPrepareHeader(h, ctypes.byref(hd), ctypes.sizeof(hd)):
-            w.midiOutLongMsg(h, ctypes.byref(hd), ctypes.sizeof(hd))
-            time.sleep(0.02)
-            w.midiOutUnprepareHeader(h, ctypes.byref(hd), ctypes.sizeof(hd))
+
+        def full_frame():
+            if not w.midiOutPrepareHeader(h, ctypes.byref(hd), ctypes.sizeof(hd)):
+                w.midiOutLongMsg(h, ctypes.byref(hd), ctypes.sizeof(hd))
+                time.sleep(0.02)
+                w.midiOutUnprepareHeader(h, ctypes.byref(hd), ctypes.sizeof(hd))
+        # segura a timeline no começo (00:00:00:00) antes de rodar: o cue "Timeline" do Lumikit entra às 21:00:00 e,
+        # sem isso, mostra o último quadro do show anterior (LED vermelho do fim) até o timecode começar
+        fim_zero = time.perf_counter() + max(0.0, zerar)
+        MTC["estado"] = "zerado" if zerar > 0 else MTC["estado"]
+        while time.perf_counter() < fim_zero and not MTC["parar"].is_set():
+            full_frame()
+            time.sleep(0.1)
+        full_frame()
         dt = 1.0 / (fps * 4)
         t0 = time.perf_counter()
         k = 0
@@ -510,7 +520,7 @@ def _mtc_rodar(segundos, fps, porta):
         MTC["estado"] = "parado"
 
 
-def mtc_iniciar(segundos, fps=25, porta="loopMIDI"):
+def mtc_iniciar(segundos, fps=25, porta="loopMIDI", zerar=0.0):
     if os.name != "nt":
         raise ValueError("Timecode só no Windows")
     t = MTC["t"]
@@ -522,7 +532,7 @@ def mtc_iniciar(segundos, fps=25, porta="loopMIDI"):
 
     def rodar():
         try:
-            _mtc_rodar(segundos, fps, porta)
+            _mtc_rodar(segundos, fps, porta, zerar)
         except Exception:
             log.exception("timecode")
     MTC["t"] = threading.Thread(target=rodar, daemon=True, name="mtc")
@@ -561,7 +571,7 @@ def executar_passo(p, profundidade=0):
         else:
             lumikit(f"timeline_play/{int(p.get('indice', 0))}")
     elif tipo == "timecode":
-        mtc_iniciar(float(p.get("segundos", 94.5)), int(p.get("fps", 25)), p.get("porta") or "loopMIDI")
+        mtc_iniciar(float(p.get("segundos", 94.5)), int(p.get("fps", 25)), p.get("porta") or "loopMIDI", float(p.get("zerar", 0)))
     elif tipo == "blackout":
         lumikit("main_set_blackout_" + ("on" if p.get("ligar", True) else "off"))
     elif tipo == "ambiente":
