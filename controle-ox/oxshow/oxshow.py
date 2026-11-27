@@ -405,6 +405,23 @@ def luz_info(pagina):
     }
 
 
+def luz_restaurar():
+    """Volta a luz para a de agora pelo horário (depois do sorteio, por exemplo). Cues da página 1 do Lumikit:
+    0 "4:30" (LED branco do dia), 1 "19:00" (moving na parede + LED branco), 4 "Moving" (só moving).
+    Seg-sex depois do show das 21h: cena FIM (LED vermelho + PAR) e, das 21:15 às 23:55, moving 15 min a cada 30."""
+    agora = datetime.datetime.now()
+    hm = agora.hour * 60 + agora.minute
+    if agora.weekday() < 5 and hm >= 21 * 60:
+        lumikit("edmx_change_scene/0/11")
+        if 21 * 60 + 15 <= hm < 23 * 60 + 55 and agora.minute % 30 >= 15:
+            lumikit("cues_press/0/4")
+        else:
+            lumikit("cues_release_all")
+    else:
+        lumikit("edmx_change_scene/0/8")
+        lumikit("cues_press/0/" + ("1" if hm >= 19 * 60 else "0"))
+
+
 # ================================================================ luz ambiente (COM)
 
 COM_LOCK = threading.Lock()
@@ -565,6 +582,8 @@ def executar_passo(p, profundidade=0):
         else:
             acao = "release" if p.get("acao") == "soltar" else "press"
             lumikit(f"cues_{acao}/{int(p.get('pagina', 0))}/{int(p['indice'])}")
+    elif tipo == "luz_restaurar":
+        luz_restaurar()
     elif tipo == "luz_timeline":
         if p.get("acao") == "parar":
             lumikit("timeline_stop")
