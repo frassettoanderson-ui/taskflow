@@ -266,7 +266,7 @@ def template_atual():
     """Moldura do telão: vídeo dentro + relógio, clima, banners (midia/template/banners) e parceiros (midia/template/parceiros)."""
     t = dict(DADOS.get("telao_template") or {})
     t["banners"] = listar(os.path.join("template", "banners"), EXT_IMAGEM)
-    t["parceiros"] = listar(os.path.join("template", "parceiros"), EXT_IMAGEM)
+    t["parceiros"] = listar(os.path.join("template", "parceiros"), EXT_IMAGEM | {".txt"})  # .txt = parceiro só com o nome
     t["logo"] = next((f for f in listar("template", EXT_IMAGEM) if f.lower().startswith("logo")), None)
     return t
 

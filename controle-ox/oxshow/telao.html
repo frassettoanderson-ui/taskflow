@@ -46,7 +46,7 @@
   #lado hr{width:100%;border:0;height:4px;background:var(--vermelho);margin:22px 0 0}
   /* espaço do anúncio: "Anuncie aqui" e os banners se revezam */
   #banner{flex:1;width:100%;min-height:0;position:relative;margin-top:16px}
-  #banner>*{position:absolute;inset:0;opacity:0;transition:opacity .9s ease}
+  #banner>*{position:absolute;inset:0;opacity:0;transition:opacity .9s ease;overflow:hidden}
   #banner>.on{opacity:1}
   #banner img{width:100%;height:100%;object-fit:contain}
   .anuncie{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
@@ -61,7 +61,8 @@
   #logos.troca{opacity:0}
   #logos .cel{flex:1;height:100%;display:flex;align-items:center;justify-content:center;position:relative}
   #logos .cel+.cel::before{content:"";position:absolute;left:0;top:50%;width:4px;height:76px;margin-top:-38px;background:var(--vermelho)}
-  #logos img{max-height:104px;max-width:420px;object-fit:contain}
+  #logos img{max-height:100px;max-width:380px;object-fit:contain}
+  #logos .nome{font-family:var(--f-num);font-weight:900;font-style:italic;font-stretch:118%;font-size:64px;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
   #logos img.alto{max-height:128px}
   #noticias{padding:0 60px 0 0;gap:44px}
   #noticias .rot{height:100%;flex:none;display:flex;align-items:center;padding:0 64px 0 56px;background:var(--vermelho);
@@ -203,7 +204,7 @@ function aplicarControle(c){
 let tplJson = "", tpl = {}, bannerI = 0, parcI = 0, tBanner = null, tClima = null;
 const DIAS = ["domingo","segunda","terça","quarta","quinta","sexta","sábado"];
 const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
-const POR_VEZ = 4, LED_L = 2816, LED_A = 960;
+const POR_VEZ = 5, LED_L = 2816, LED_A = 960;
 
 // palco no tamanho do LED, comprimido para a janela (a NovaStar estica de volta)
 function escalar(){
@@ -212,8 +213,8 @@ function escalar(){
 addEventListener("resize", escalar);
 
 // diminui a fonte até caber na largura da coluna
-function caber(el, max, min){
-  const lim = $("lado").clientWidth - 112;
+function caber(el, max, min, folga = 0){
+  const lim = $("lado").clientWidth - 112 - folga;
   let t = max;
   el.style.fontSize = t + "px";
   while (el.offsetWidth > lim && t > min){ t -= 2; el.style.fontSize = t + "px"; }
@@ -224,6 +225,8 @@ function relogio(){
   $("hora").innerHTML = dois(d.getHours()) + '<span class="dp"><i></i><i></i></span>' + dois(d.getMinutes());
   $("data").textContent = `${DIAS[d.getDay()]} · ${d.getDate()} de ${MESES[d.getMonth()]}`;
   caber($("hora"), 226, 150); caber($("data"), 38, 26);
+  const an = document.querySelector(".anuncie b");
+  if (an) caber(an, 96, 56, 50);  // itálico passa da caixa: folga  // refeito a cada 5 s: a fonte do Google pode chegar depois da primeira medida
 }
 setInterval(() => { if (document.body.classList.contains("tpl")) relogio(); }, 5000);
 
@@ -278,8 +281,13 @@ function mostrarParceiros(){
   const grupo = lista.length <= POR_VEZ ? lista : [...lista, ...lista].slice(ini, ini + POR_VEZ);
   $("logos").replaceChildren(...grupo.map(f => {
     const cel = document.createElement("div"); cel.className = "cel";
+    // parceiro sem logo: arquivo .txt, o nome do arquivo (sem o número da ordem) vira o texto
+    if (/\.txt$/i.test(f)){
+      cel.append(Object.assign(document.createElement("b"), {className: "nome", textContent: f.replace(/\.txt$/i, "").replace(/^\d+\s*/, "")}));
+      return cel;
+    }
     const im = Object.assign(new Image(), {src: urlMidia("template/parceiros/" + f), alt: ""});
-    im.onload = () => { if (im.naturalWidth / im.naturalHeight < 1.6) im.classList.add("alto"); };
+    im.onload = () => { if (im.naturalWidth / im.naturalHeight < 2.3) im.classList.add("alto"); };
     cel.append(im); return cel;
   }));
 }
@@ -378,28 +386,23 @@ function aplicarTemplate(t){
   $("marca").replaceChildren(t.logo
     ? Object.assign(new Image(), {src: urlMidia("template/" + t.logo), alt: "OXFITNESS"})
     : Object.assign(document.createElement("b"), {textContent: "OXFITNESS"}));
-  // anúncio: "Anuncie aqui" primeiro, depois os banners da pasta
+  // anúncio: "Anuncie aqui" fixo (os banners da pasta não entram mais)
   const an = document.createElement("div"); an.className = "anuncie on";
   const titulo = Object.assign(document.createElement("b"), {textContent: t.anuncio_titulo || "Anuncie aqui"});
   const faixa = document.createElement("span");
   faixa.append(Object.assign(document.createElement("em"), {textContent: t.anuncio_texto || "Informações na recepção"}));
   an.append(titulo, faixa);
-  bannerI = 0;
-  const bs = (t.banners || []).map(f => Object.assign(new Image(), {src: urlMidia("template/banners/" + f), alt: ""}));
-  $("banner").replaceChildren(an, ...bs);
-  caber(titulo, 100, 60);
+  $("banner").replaceChildren(an);
+  caber(titulo, 96, 56, 50);
   parcI = 0; mostrarParceiros();
   $("faixa").style.visibility = "";
   iniciarFaixa();
-  tBanner = setInterval(trocarBanner, Math.max(4, Math.min(120, +t.troca_banner || 12)) * 1000);
   clima(); tClima = setInterval(clima, 15 * 60 * 1000);
 }
 // a fonte do Google chega depois: refaz as medidas
 if (document.fonts) document.fonts.ready.then(() => {
   if (!document.body.classList.contains("tpl")) return;
   relogio();
-  const b = document.querySelector(".anuncie b");
-  if (b) caber(b, 100, 60);
 });
 
 // ---------------- saída de som: só o telão vai para a mesa (MBS16CH); o resto do PC segue no padrão do Windows
