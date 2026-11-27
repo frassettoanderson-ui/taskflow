@@ -30,6 +30,7 @@ from logging.handlers import RotatingFileHandler
 from urllib.parse import quote, unquote, urlencode, urlparse, parse_qs
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
+mimetypes.add_type("font/woff2", ".woff2")
 CONFIG_PATH = os.environ.get("OX_CONFIG") or os.path.join(PASTA, "config.json")
 
 log = logging.getLogger("oxshow")
@@ -210,11 +211,11 @@ def som_tocar(arquivo, repetir=True):
     ESTADO.publicar()
 
 
-def som_parar():
+def som_parar(retomar=True):
     if ESTADO.som.get("arquivo"):
         ESTADO.som = {"arquivo": None, "id": proximo_id(), "repetir": False}
         ESTADO.publicar()
-    if SOM_PAUSOU["musica"]:
+    if retomar and SOM_PAUSOU["musica"]:
         SOM_PAUSOU["musica"] = False
         try:
             executar_passo({"tipo": "musica", "acao": "retomar"})
@@ -442,6 +443,7 @@ def luz_restaurar():
     Seg-sex depois do show das 21h: cena FIM (LED vermelho + PAR) e, das 21:15 às 23:55, moving 15 min a cada 30."""
     agora = datetime.datetime.now()
     hm = agora.hour * 60 + agora.minute
+    lumikit("main_set_blackout_off")
     if agora.weekday() < 5 and hm >= 21 * 60:
         lumikit("edmx_change_scene/0/11")
         if 21 * 60 + 15 <= hm < 23 * 60 + 55 and agora.minute % 30 >= 15:
@@ -2098,6 +2100,70 @@ def sorteio_api(ep, metodo, params):
         return 502, json.dumps({"ok": False, "erro": f"Servidor do sorteio não respondeu ({e})"}).encode("utf-8")
 
 
+def sorteio_sync(corpo):
+    """A página do sorteio (rodando aqui no PC) troca estado/comandos com o servidor do sorteio no OX Cloud."""
+    link = (CFG.get("sorteio") or {}).get("controle") or ""
+    if not link:
+        return 502, json.dumps({"ok": False, "erro": "O sorteio não está configurado neste PC"}).encode("utf-8")
+    u = urlparse(link)
+    dados = json.dumps({"since": corpo.get("since"), "state": corpo.get("state") or {}}, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(f"{u.scheme}://{u.netloc}/sorteio/api/sync", data=dados, method="POST",
+                                 headers={"User-Agent": "OXShow/" + VERSAO, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except OSError as e:
+        return 502, json.dumps({"ok": False, "erro": f"Servidor do sorteio não respondeu ({e})"}).encode("utf-8")
+
+
+# Luz acompanhando o sorteio (Lumikit). Cenas da página 0: 0 STROBO vermelho (PAR), 3 STROBO branco, 8 Vazia;
+# cue 4 "Moving" (moving na parede).
+SORTEIO_LUZ = {
+    "escuro": ["main_set_blackout_on"],
+    "giro": ["main_set_blackout_off", "edmx_change_scene/0/0", "cues_press/0/4"],
+    "tensao": ["main_set_blackout_off", "edmx_change_scene/0/8", "cues_press/0/4"],
+    "vencedor": ["main_set_blackout_off", "edmx_change_scene/0/3", "cues_press/0/4"],
+    "festa": ["main_set_blackout_off", "edmx_change_scene/0/0", "cues_press/0/4"],
+}
+SORTEIO_LUZ_LOCK = threading.Lock()
+
+
+def sorteio_luz(fase):
+    cmds = SORTEIO_LUZ.get(fase)
+    if not cmds:
+        raise ValueError("Fase de luz inválida")
+
+    def rodar():
+        with SORTEIO_LUZ_LOCK:
+            for c in cmds:
+                try:
+                    lumikit(c)
+                except ConnectionError as e:
+                    log.warning("sorteio luz %s: %s", fase, e)
+                    return
+    threading.Thread(target=rodar, daemon=True).start()
+
+
+SORTEIO_GANHADORES = os.path.join(BASE, "sorteio_ganhadores.json")
+
+
+def sorteio_ganhadores(nova=None):
+    """Ganhadores do sorteio geral (ficam de fora dos próximos). Guardados neste PC."""
+    if nova is not None:
+        lista = [str(n)[:80] for n in nova if str(n).strip()][:200]
+        with open(SORTEIO_GANHADORES + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(lista, f, ensure_ascii=False)
+        os.replace(SORTEIO_GANHADORES + ".tmp", SORTEIO_GANHADORES)
+        return lista
+    try:
+        with open(SORTEIO_GANHADORES, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
 # ================================================================ trava enquanto o REAPER ainda faz o evento
 
 def janela_protegida():
@@ -2305,6 +2371,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._arquivo_html("painel.html")
         if rota == "/telao":
             return self._arquivo_html("telao.html")
+        if rota in ("/sorteio", "/sorteio/"):
+            return self._arquivo_html("sorteio.html")
         if rota == "/telao/sse":
             return self._sse() if self._local() else self._json(403, {"erro": "só no próprio PC"})
         if rota.startswith("/midia/"):
@@ -2317,6 +2385,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, estado_painel())
         if rota == "/api/videos":
             return self._json(200, lista_videos())
+        if rota == "/api/sorteio/ganhadores":
+            return self._json(200, sorteio_ganhadores())
         if rota.startswith("/api/sorteio/"):
             try:
                 st, corpo = sorteio_api(rota[len("/api/sorteio/"):], "GET", {k: v[0] for k, v in parse_qs(url.query).items()})
@@ -2385,6 +2455,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if not self._pin_ok():
             return self._json(401, {"erro": "PIN inválido"})
+        if rota == "/api/sorteio/sync":
+            st, resp = sorteio_sync(corpo)
+            return self._corpo(st, resp, "application/json; charset=utf-8")
+        if rota == "/api/sorteio/luz":
+            try:
+                sorteio_luz(corpo.get("fase"))
+            except ValueError as e:
+                return self._json(400, {"ok": False, "erro": str(e)})
+            return self._json(200, {"ok": True})
+        if rota == "/api/sorteio/ganhadores":
+            return self._json(200, sorteio_ganhadores(corpo.get("lista") or []))
         if rota.startswith("/api/sorteio/"):
             try:
                 params = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
@@ -2395,7 +2476,7 @@ class Handler(BaseHTTPRequestHandler):
             if st == 200 and params.get("c"):
                 log.info("sorteio: %s (%s)", params["c"], self._origem())
                 if params["c"] in ("geral", "aovivo"):
-                    som_parar()  # o som de espera do sorteio sai quando o sorteio começa
+                    som_parar(retomar=False)  # o som de espera sai quando o sorteio começa; a música volta no "Voltar ao normal"
             return self._corpo(st, resp, "application/json; charset=utf-8")
         try:
             if rota == "/api/executar":
