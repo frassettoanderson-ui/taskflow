@@ -2124,6 +2124,8 @@ SORTEIO_LUZ = {
     "vermelho": ["main_set_blackout_off", "cues_release_all", "edmx_change_scene/0/12"],
 }
 SORTEIO_LUZ_LOCK = threading.Lock()
+SORTEIO_LOCAL = []  # comandos do próprio OX Show para a página do sorteio (sorteio de teste); vão na próxima sincronização
+SORTEIO_LOCAL_LOCK = threading.Lock()
 
 
 def sorteio_luz(fase):
@@ -2453,7 +2455,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(401, {"erro": "PIN inválido"})
         if rota == "/api/sorteio/sync":
             st, resp = sorteio_sync(corpo)
+            with SORTEIO_LOCAL_LOCK:
+                # só vale o pedido recente: se a página do sorteio não estava aberta, não dispara um teste esquecido depois
+                local = [{k: v for k, v in c.items() if k != "em"} for c in SORTEIO_LOCAL if time.time() - c["em"] < 20]
+                SORTEIO_LOCAL.clear()
+            if local:  # vai junto mesmo se o servidor do sorteio não respondeu (o teste não depende dele)
+                try:
+                    d = json.loads(resp)
+                    if not isinstance(d, dict):
+                        raise ValueError
+                except ValueError:
+                    d = {}
+                d["local"] = local
+                st, resp = 200, json.dumps(d, ensure_ascii=False).encode("utf-8")
             return self._corpo(st, resp, "application/json; charset=utf-8")
+        if rota == "/api/sorteio/teste":
+            # sorteio com nomes inventados: mesmo show, luz e volta automática; o ganhador não vale (não é guardado)
+            n = max(2, min(300, int(corpo.get("quantos") or 40)))
+            with SORTEIO_LOCAL_LOCK:
+                SORTEIO_LOCAL.append({"cmd": "teste", "quantos": n, "em": time.time()})
+            som_parar(retomar=False)
+            log.info("sorteio: teste com %d nomes (%s)", n, self._origem())
+            return self._json(200, {"ok": True, "quantos": n})
         if rota == "/api/sorteio/fim":
             # 1 min depois do ganhador: telão volta para a programação, música do dia e luz pelo horário
             threading.Thread(target=rodar_cena, args=("normal",), kwargs={"origem": "Sorteio (fim automático)"}, daemon=True).start()

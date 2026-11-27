@@ -590,7 +590,7 @@ async function sortear(o){
   limparPalco();
   iniciarSom();
   const ehVivo = o.modo === "aovivo", n = o.nomes.length;
-  const rotulo = ehVivo ? "Sorteio ao vivo" : "Sorteio geral";
+  const rotulo = o.teste ? "Sorteio de teste" : ehVivo ? "Sorteio ao vivo" : "Sorteio geral";
   estado.eyebrow = rotulo; estado.title = "Começando"; aoVivoGanhou = null; sincronizar();
   try {
     /* 1. abertura: blackout, olho da estátua e a academia, legendas do show */
@@ -725,7 +725,7 @@ async function sortear(o){
     tocar("aplausos", {vol: .55, em: .9});
     estado.eyebrow = $("venRot").textContent; estado.title = completo;
     if (ehVivo){ aoVivoGanhou = {seq: o.seq, id: o.ids ? o.ids[o.nomes.indexOf(nomeV)] || null : null, nome: nomeV}; status = "idle"; }
-    else if (!DEMO){ adicionarGanhador(nomeV); status = "finished"; }
+    else if (!DEMO && !o.teste){ adicionarGanhador(nomeV); status = "finished"; }  // teste não entra na lista de ganhadores
     else status = "finished";
     sincronizar();
     await espera(3800);
@@ -781,8 +781,11 @@ async function sincronizar(){
     const r = await fetch("/api/sorteio/sync", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({since, state})});
     const d = await r.json();
     if (Array.isArray(d.excluidos)) excluidos = new Set(d.excluidos.map(norm));
-    if (since === null) since = d.seq;
-    else for (const c of d.cmds || []){ since = Math.max(since, c.seq); comando(c); }
+    for (const c of d.local || []) comando(c);  // comandos do próprio OX Show (sorteio de teste)
+    if (d.seq != null){
+      if (since === null) since = d.seq;
+      else for (const c of d.cmds || []){ since = Math.max(since, c.seq); comando(c); }
+    }
   } catch (e) {}
   ocupadoSync = false;
 }
@@ -797,9 +800,28 @@ function comando(c){
     const lista = (c.lista || []).filter((p) => !excluidos.has(norm(p.nome)));
     if (lista.length < 2){ aoVivoGanhou = null; return aviso("Sorteio ao vivo", lista.length === 1 ? "Só " + curto(titulo(lista[0].nome)) : "Ninguém para sortear", `${c.treinando || 0} pessoa(s) treinando agora · quem já ganhou hoje não entra de novo`); }
     sortear({modo: "aovivo", nomes: lista.map((p) => p.nome), ids: lista.map((p) => p.id), total: c.treinando, seq: c.seq});
+  } else if (c.cmd === "teste"){
+    if (rodando) return;
+    const N = Math.max(2, Math.min(300, +c.quantos || 40));
+    sortear({modo: "geral", nomes: nomesFake(N), total: N, teste: true});
   } else if (c.cmd === "home") voltarInicio();
   else if (c.cmd === "reset"){ ganhadores = []; salvarGanhadores(); voltarInicio(); }
   else if (c.cmd === "mute") setMudo(!mudo);
+}
+
+/* nomes inventados (demonstração e sorteio de teste); sem repetir */
+function nomesFake(N){
+  const P = ["Ana", "Bruno", "Carla", "Diego", "Elisa", "Fábio", "Gabriela", "Heitor", "Isabela", "João", "Karen", "Lucas", "Mariana", "Nicolas", "Olívia", "Pedro",
+    "Rafaela", "Samuel", "Tatiane", "Vinícius", "Amanda", "Caio", "Débora", "Eduardo", "Fernanda", "Gustavo", "Helena", "Igor", "Juliana", "Leonardo", "Larissa",
+    "Marcelo", "Natália", "Otávio", "Patrícia", "Renato", "Sabrina", "Thiago", "Vanessa", "William", "Yasmin", "Arthur", "Bianca", "Cristiano", "Daniela", "Enzo"];
+  const S = ["Silva", "Souza", "Oliveira", "Pereira", "Costa", "Rodrigues", "Almeida", "Nascimento", "Lima", "Araújo", "Fernandes", "Carvalho", "Gomes", "Martins",
+    "Rocha", "Ribeiro", "Barbosa", "Cardoso", "Teixeira", "Mendes", "Moreira", "Correia", "Machado", "Freitas", "Vieira", "Monteiro", "Pacheco", "Medeiros", "Becker", "Schmitt"];
+  const r = (a) => a[Math.floor(Math.random() * a.length)], vistos = new Set(), out = [];
+  for (let i = 0; out.length < N && i < N * 50; i++){
+    const n = `${r(P)} ${Math.random() < .3 ? "de " : ""}${r(S)}${Math.random() < .6 ? " " + r(S) : ""}`;
+    if (!vistos.has(n)){ vistos.add(n); out.push(n); }
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ início */

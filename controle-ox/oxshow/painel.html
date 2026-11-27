@@ -210,6 +210,9 @@
   .so-grandes .prim span{color:#ffd9d4}
   .so-vivo b{color:#7dff8c;text-shadow:0 0 10px rgba(70,224,90,.45)}
   .so-peq{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:760px;margin:0 auto}
+  .so-teste{max-width:760px;margin:14px auto 0}
+  .so-teste button{width:100%;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+  .so-teste span{display:block;font-family:var(--f-texto);font-weight:500;font-size:12px;letter-spacing:.02em;text-transform:none;color:var(--tinta-2)}
   .so-peq button{min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:14px}
   .so-rolar{max-height:420px;overflow:auto;padding-right:4px}
   .so-rolar.alto{max-height:560px}
@@ -749,6 +752,9 @@
       <button id="soHome" disabled>Voltar ao início<span>tela inicial do sorteio</span></button>
       <button id="soMute" disabled>Som<span id="soMuteTxt">ligado</span></button>
       <button id="soFull" disabled>Tela cheia<span>no telão</span></button>
+    </div>
+    <div class="so-teste">
+      <button id="soTeste" disabled>Sorteio de teste<span>40 nomes inventados · o ganhador não vale e não é guardado</span></button>
     </div>
   </section>
 
@@ -1960,6 +1966,7 @@ function renderSorteio(){
   g.disabled = !on || !noTelao || SO.status === "running" || soOcupado;
   g.querySelector("b").textContent = SO.status === "running" ? "Sorteando" : SO.status === "finished" ? "Novo sorteio geral" : "Sorteio geral";
   $("soVivo").disabled = !on || !noTelao || SO.status === "running" || soOcupado;
+  $("soTeste").disabled = !on || !noTelao || SO.status === "running" || soOcupado;
   $("soNext").disabled = !(on && SO.status === "running");
   ["soHome", "soMute", "soFull", "soReset"].forEach(i => $(i).disabled = !on);
   $("soMuteTxt").textContent = SO.muted ? "desligado" : "ligado";
@@ -2041,6 +2048,15 @@ $("soGeral").onclick = () => soSortear("geral");
 $("soVivo").onclick = () => soSortear("aovivo");
 $("soNext").onclick = () => soCmd("next");
 $("soHome").onclick = () => soCmd("home", "Sorteio no início");
+$("soTeste").onclick = async () => {
+  if (!confirm("Fazer um sorteio de teste?
+
+Roda o sorteio completo no telão com 40 nomes inventados. O ganhador não vale e não entra na lista.")) return;
+  soOcupado = true; renderSorteio();
+  try { await api("/api/sorteio/teste", "POST", {quantos: 40}); soMsg("Sorteio de teste com 40 nomes inventados"); }
+  catch(e){ soMsg(e.message); }
+  soOcupado = false; setTimeout(atualizarSorteio, 1500);
+};
 $("soMute").onclick = () => soCmd("mute");
 $("soFull").onclick = () => soCmd("fullscreen");
 $("soReset").onclick = () => { if (confirm("Reiniciar tudo do zero?\n\nLimpa a lista de quem já ganhou, recarrega a lista de alunos e volta ao início.")) soCmd("reset", "Sorteio reiniciado"); };
