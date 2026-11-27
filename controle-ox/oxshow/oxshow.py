@@ -2118,14 +2118,10 @@ def sorteio_sync(corpo):
         return 502, json.dumps({"ok": False, "erro": f"Servidor do sorteio não respondeu ({e})"}).encode("utf-8")
 
 
-# Luz acompanhando o sorteio (Lumikit). Cenas da página 0: 0 STROBO vermelho (PAR), 3 STROBO branco, 8 Vazia;
-# cue 4 "Moving" (moving na parede).
+# Luz do sorteio (Lumikit): fita LED vermelha acesa do começo ao fim (cena 12 "Fita RED ON" da página 0;
+# solta os cues para o LED branco do "4:30"/"19:00" não ficar por cima). No fim volta pelo horário (cena "normal").
 SORTEIO_LUZ = {
-    "escuro": ["main_set_blackout_on"],
-    "giro": ["main_set_blackout_off", "edmx_change_scene/0/0", "cues_press/0/4"],
-    "tensao": ["main_set_blackout_off", "edmx_change_scene/0/8", "cues_press/0/4"],
-    "vencedor": ["main_set_blackout_off", "edmx_change_scene/0/3", "cues_press/0/4"],
-    "festa": ["main_set_blackout_off", "edmx_change_scene/0/0", "cues_press/0/4"],
+    "vermelho": ["main_set_blackout_off", "cues_release_all", "edmx_change_scene/0/12"],
 }
 SORTEIO_LUZ_LOCK = threading.Lock()
 
@@ -2458,6 +2454,10 @@ class Handler(BaseHTTPRequestHandler):
         if rota == "/api/sorteio/sync":
             st, resp = sorteio_sync(corpo)
             return self._corpo(st, resp, "application/json; charset=utf-8")
+        if rota == "/api/sorteio/fim":
+            # 1 min depois do ganhador: telão volta para a programação, música do dia e luz pelo horário
+            threading.Thread(target=rodar_cena, args=("normal",), kwargs={"origem": "Sorteio (fim automático)"}, daemon=True).start()
+            return self._json(200, {"ok": True})
         if rota == "/api/sorteio/luz":
             try:
                 sorteio_luz(corpo.get("fase"))

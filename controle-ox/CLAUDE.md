@@ -29,7 +29,8 @@ OBS e REAPER fora da inicialização (atalhos em `C:\OXShow\desativados`) e fech
 - Página `oxshow/sorteio.html` servida em `/sorteio` (a cena "sorteio" aponta o telão para `http://127.0.0.1:8710/sorteio`). Palco 1920x1080 (o LED mostra o 16:9; o `led` 2816x976 do config não vale).
 - Estilo do show das 21h (Red Zone): fumaça vermelha WebGL, letras de pedra, rolo 3D, lajes dos 5 finalistas, varredura e desmoronamento, final em duas lajes e contagem = trecho do próprio Red Zone (`contagem.mp4`, vencedor entra aos 4,74 s).
 - Comandos e estado continuam no servidor do sorteio da VPS (`/opt/sorteio-remote`), via `/api/sorteio/sync` do OX Show. Ganhadores do sorteio geral ficam em `C:\OXShow\sorteio_ganhadores.json`.
-- Luz por fase: `POST /api/sorteio/luz` (escuro = blackout; giro/festa = cena 0 strobo vermelho; tensão = cena 8; vencedor = cena 3 strobo branco; sempre cue 4 Moving). "Voltar ao normal" tira o blackout e retoma a música.
+- Luz (pedido 27/11): fita LED vermelha acesa do começo ao fim — cena "Sorteio" e a página usam a cena 12 "Fita RED ON" do Lumikit soltando os cues (`POST /api/sorteio/luz` fase `vermelho`). Sem blackout/strobo.
+- Fim: o nome do ganhador fica 1 min; depois a página chama `POST /api/sorteio/fim` e o OX Show roda a cena `normal` (telão na programação, música do dia, luz pelo horário). Se começar outro sorteio ou voltarem ao início antes, não dispara.
 - Mídia (fora do git) em `C:\OXShow\midia\sorteio\`: `abertura/fundo/contagem.mp4` (1920x1080, recorte 3200:1800:917:0 nos dois primeiros para esconder legenda queimada), `pedra.jpg`, `fontes/*.woff2`, `sons/*.mp3` (SFX Kit). Vídeos antigos 2816 em `bak-2816\`.
 - Teste: `/sorteio?demo=40&atraso=300` ou `?demo=aovivo:3`.
 

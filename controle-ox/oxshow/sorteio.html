@@ -594,7 +594,7 @@ async function sortear(o){
   estado.eyebrow = rotulo; estado.title = "Começando"; aoVivoGanhou = null; sincronizar();
   try {
     /* 1. abertura: blackout, olho da estátua e a academia, legendas do show */
-    luz("escuro"); fx.alvo = 0;
+    luz("vermelho"); fx.alvo = 0;  // fita LED vermelha acesa do começo ao fim do sorteio
     tela("abertura");
     const va = $("vAbertura"); va.currentTime = 0; va.play().catch(() => {});
     tocar("ronco", {vol: .8}); tocar("whoosh", {vol: .5, em: 2.3, sync: .4});
@@ -612,7 +612,7 @@ async function sortear(o){
     $("contaTxt").textContent = n === 1 ? "concorrendo" : "concorrendo";
     $("contaNum").textContent = "0";
     tela("titulo"); va.pause();
-    luz("giro"); fx.alvo = .45;
+    fx.alvo = .45;
     tocar("slam", {vol: 1}); tocar("boom", {vol: .7}); clarao(.9, 700); tremer(22, 800);
     explosao(W / 2, H / 2, 140);
     const ini = performance.now();
@@ -658,7 +658,7 @@ async function sortear(o){
     let vivas = lajes.slice();
     if (k > 2){
       cabecalho(rotulo, `${k} finalistas`);
-      luz("tensao"); fx.alvo = .3;
+      fx.alvo = .3;
       tocar("whoosh", {vol: .6, sync: .4});
       areaCentro(k).forEach((r, i) => posicionar(vivas[i], r));
       await espera(1300);
@@ -681,7 +681,7 @@ async function sortear(o){
     if (k >= 2){
       tambores(false);
       cabecalho(rotulo, "A final");
-      luz("tensao"); fx.alvo = .55;
+      fx.alvo = .55;
       tocar("whoosh", {vol: .7, sync: .4}); tocar("impacto", {vol: .9, em: .8});
       areaCentro(2).forEach((r, i) => posicionar(vivas[i], r));
       await espera(1500);
@@ -700,7 +700,7 @@ async function sortear(o){
     const nomeV = vence.nome;
 
     /* 6. contagem do show (5-4-3-2-1 do vídeo das 21h) e o ganhador no lugar do RED ZONE */
-    luz("escuro"); fx.alvo = 0;
+    fx.alvo = 0;
     const vc = $("vContagem"); vc.currentTime = 0; vc.muted = mudo;
     tela("contagem"); vf.pause();
     await vc.play().catch(() => {});
@@ -718,7 +718,8 @@ async function sortear(o){
     pedra($("venNome"), curtoV, 1800, 250);
     $("venCompleto").textContent = completo !== curtoV ? completo : "Parabéns!";
     $("venConta").textContent = `Entre ${n} ${ehVivo ? "pessoas treinando agora" : "alunos"}`;
-    luz("vencedor"); fx.alvo = .6;
+    fx.alvo = .6;
+    voltarDepois(gen, performance.now());
     clarao(1, 900); tremer(26, 900);
     explosao(W / 2, H * .45, 260); setTimeout(() => explosao(W * .2, H * .6, 120), 250); setTimeout(() => explosao(W * .8, H * .6, 120), 420);
     tocar("aplausos", {vol: .55, em: .9});
@@ -728,7 +729,7 @@ async function sortear(o){
     else status = "finished";
     sincronizar();
     await espera(3800);
-    luz("festa"); fx.alvo = .45;
+    fx.alvo = .45;
     for (let i = 0; i < 4; i++){ await espera(900); explosao(W * (.15 + Math.random() * .7), H * (.3 + Math.random() * .3), 90); }
   } catch (e) {
     if (e !== "cancelado") console.error(e);
@@ -744,6 +745,15 @@ function limparPalco(){
   palco.querySelectorAll(".caco,.carta.trava").forEach((e) => e.remove());
   legenda("legAb", ""); legenda("legArena", "");
   pedacos = [];
+}
+/* 1 minuto com o ganhador na tela; depois o OX Show roda a cena "Academia normal"
+   (telão volta para a programação, música do dia, luz de acordo com o horário) */
+function voltarDepois(g, t0){
+  setTimeout(() => {
+    if (g !== gen) return;  // começou outro sorteio ou voltaram ao início antes
+    if (DEMO) return voltarInicio();
+    fetch("/api/sorteio/fim", {method: "POST"}).catch(() => {});
+  }, Math.max(0, 60000 - (performance.now() - t0)));
 }
 function voltarInicio(){
   gen++; rodando = false; limparPalco(); status = "idle"; fx.alvo = 0;
