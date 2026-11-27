@@ -754,7 +754,7 @@
       <button id="soFull" disabled>Tela cheia<span>no telão</span></button>
     </div>
     <div class="so-teste">
-      <button id="soTeste" disabled>Sorteio de teste<span>40 nomes inventados · o ganhador não vale e não é guardado</span></button>
+      <button id="soTeste" disabled>Sorteio de teste<span>40 nomes inventados · abre o sorteio no telão sozinho · o ganhador não vale</span></button>
     </div>
   </section>
 
@@ -1966,7 +1966,7 @@ function renderSorteio(){
   g.disabled = !on || !noTelao || SO.status === "running" || soOcupado;
   g.querySelector("b").textContent = SO.status === "running" ? "Sorteando" : SO.status === "finished" ? "Novo sorteio geral" : "Sorteio geral";
   $("soVivo").disabled = !on || !noTelao || SO.status === "running" || soOcupado;
-  $("soTeste").disabled = !on || !noTelao || SO.status === "running" || soOcupado;
+  $("soTeste").disabled = SO.status === "running" || soOcupado;  // abre o sorteio no telão sozinho se precisar
   $("soNext").disabled = !(on && SO.status === "running");
   ["soHome", "soMute", "soFull", "soReset"].forEach(i => $(i).disabled = !on);
   $("soMuteTxt").textContent = SO.muted ? "desligado" : "ligado";
@@ -2053,7 +2053,7 @@ $("soTeste").onclick = async () => {
 
 Roda o sorteio completo no telão com 40 nomes inventados. O ganhador não vale e não entra na lista.")) return;
   soOcupado = true; renderSorteio();
-  try { await api("/api/sorteio/teste", "POST", {quantos: 40}); soMsg("Sorteio de teste com 40 nomes inventados"); }
+  try { const d = await api("/api/sorteio/teste", "POST", {quantos: 40}); soMsg(d.abriu ? "Abrindo o sorteio no telão e sorteando 40 nomes inventados" : "Sorteio de teste com 40 nomes inventados"); }
   catch(e){ soMsg(e.message); }
   soOcupado = false; setTimeout(atualizarSorteio, 1500);
 };

@@ -2457,7 +2457,7 @@ class Handler(BaseHTTPRequestHandler):
             st, resp = sorteio_sync(corpo)
             with SORTEIO_LOCAL_LOCK:
                 # só vale o pedido recente: se a página do sorteio não estava aberta, não dispara um teste esquecido depois
-                local = [{k: v for k, v in c.items() if k != "em"} for c in SORTEIO_LOCAL if time.time() - c["em"] < 20]
+                local = [{k: v for k, v in c.items() if k != "em"} for c in SORTEIO_LOCAL if time.time() - c["em"] < 30]
                 SORTEIO_LOCAL.clear()
             if local:  # vai junto mesmo se o servidor do sorteio não respondeu (o teste não depende dele)
                 try:
@@ -2472,11 +2472,18 @@ class Handler(BaseHTTPRequestHandler):
         if rota == "/api/sorteio/teste":
             # sorteio com nomes inventados: mesmo show, luz e volta automática; o ganhador não vale (não é guardado)
             n = max(2, min(300, int(corpo.get("quantos") or 40)))
+            abriu = False
+            if not sorteio_no_telao():  # não precisa apertar "Mostrar sorteio" antes: abre a cena do sorteio e já sorteia
+                try:
+                    rodar_cena("sorteio", origem=self._origem() + " (sorteio de teste)")
+                    abriu = True
+                except Exception as e:
+                    return self._json(500, {"ok": False, "erro": f"Não consegui abrir o sorteio no telão: {e}"})
             with SORTEIO_LOCAL_LOCK:
                 SORTEIO_LOCAL.append({"cmd": "teste", "quantos": n, "em": time.time()})
             som_parar(retomar=False)
             log.info("sorteio: teste com %d nomes (%s)", n, self._origem())
-            return self._json(200, {"ok": True, "quantos": n})
+            return self._json(200, {"ok": True, "quantos": n, "abriu": abriu})
         if rota == "/api/sorteio/fim":
             # 1 min depois do ganhador: telão volta para a programação, música do dia e luz pelo horário
             threading.Thread(target=rodar_cena, args=("normal",), kwargs={"origem": "Sorteio (fim automático)"}, daemon=True).start()
