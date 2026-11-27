@@ -172,9 +172,9 @@
   .func .dia label.chk{justify-content:center;font-size:12px}
   .func .dia.fechado input[type=time]{opacity:.35}
   .func-vol{max-width:420px;margin:16px auto 0}
-  /* template: miniatura no mesmo desenho do telão (1920x1080: vídeo 1408x792, coluna, faixa de parceiros) */
+  /* template: miniatura no mesmo desenho do telão (LED 2816x960: vídeo 2072x792, coluna, faixa de parceiros e notícias) */
   .tpl{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:center}
-  .tpl-tela{aspect-ratio:16/9;display:grid;grid-template-columns:1408fr 428fr;grid-template-rows:792fr 212fr;gap:6px;padding:8px;border-radius:6px;
+  .tpl-tela{aspect-ratio:2816/960;display:grid;grid-template-columns:2072fr 744fr;grid-template-rows:792fr 168fr;gap:6px;padding:8px;border-radius:6px;
     background:#050505;border:1px solid #000;box-shadow:0 0 0 3px #2c2d30, 0 0 0 4px #000;font:600 11px/1 var(--f-rot);letter-spacing:.14em;text-transform:uppercase;color:var(--tinta-3)}
   .tpl-tela>div{border:1px dashed #3a3a3e;border-radius:4px;display:flex;align-items:center;justify-content:center}
   .tpl-lado{flex-direction:column;gap:6px;border:0 !important;align-items:stretch !important}
@@ -819,12 +819,12 @@
   </section>
   <section>
     <h2>Template</h2>
-    <div class="sub">Moldura do telão com banners, relógio, previsão do tempo e patrocinadores, com o vídeo rodando dentro</div>
+    <div class="sub">Moldura do telão com relógio, previsão do tempo, anuncie aqui e banners, e a faixa que alterna parceiros e notícias, com o vídeo rodando dentro</div>
     <div class="tpl">
       <div class="tpl-tela" id="tplTela" aria-hidden="true">
         <div class="tpl-video">Vídeo</div>
-        <div class="tpl-lado"><span class="tpl-logo">OXFITNESS</span><span>Hora e clima</span><span style="flex:2">Banner</span></div>
-        <div class="tpl-rodape"><span>Parceiros</span><span>Logo</span><span>Logo</span><span>Logo</span><span>Logo</span></div>
+        <div class="tpl-lado"><span class="tpl-logo">OXFITNESS</span><span style="flex:2">Hora e clima</span><span>Anuncie aqui</span></div>
+        <div class="tpl-rodape"><span>Parceiros e notícias</span></div>
       </div>
       <div class="tpl-info">
         <span class="tpl-selo" id="tplSelo">Desligado</span>

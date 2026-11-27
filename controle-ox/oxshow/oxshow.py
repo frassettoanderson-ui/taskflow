@@ -271,6 +271,57 @@ def template_atual():
     return t
 
 
+# ---------------- notícias da faixa do telão (RSS grátis do g1/ge, sem chave; guardadas 10 min)
+NOTICIAS_FEEDS = [("ge", "https://ge.globo.com/rss/ge/"), ("g1", "https://g1.globo.com/rss/g1/")]
+# telão de academia: fora notícia pesada
+NOTICIAS_FORA = re.compile(r"\b(morr\w*|mort[eoa]s?|mata\w*|matou|assassin\w*|estupr\w*|abus\w*|tiros?|balead\w*|crime\w*|pres[oa]s?|pris[ãa]o|"
+                           r"pol[íi]cia\w*|acidente\w*|trag[ée]dia\w*|corpo|vel[óo]rio|enterr\w*|sequestr\w*|suic[íi]d\w*|viol[êe]ncia|guerra|"
+                           r"faca\w*|esfaque\w*|afog\w*|v[íi]tima\w*|feminic\w*|homic\w*|drogas?|tr[áa]fico|ao vivo)\b", re.I)
+_NOTICIAS = {"em": 0, "itens": []}
+_NOTICIAS_TRAVA = threading.Lock()
+
+
+def _baixar_feed(fonte, url):
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (OX Show)"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        raiz = ET.fromstring(r.read())
+    itens = []
+    for it in raiz.iter("item"):
+        titulo = re.sub(r"\s+", " ", (it.findtext("title") or "")).strip()
+        titulo = re.sub(r"\s+-\s+globoesporte\.com$", "", titulo)
+        if not titulo or len(titulo) < 25 or NOTICIAS_FORA.search(titulo):
+            continue
+        try:
+            quando = parsedate_to_datetime(it.findtext("pubDate") or "").timestamp()
+        except Exception:
+            quando = 0
+        itens.append({"fonte": fonte, "titulo": titulo, "quando": quando})
+    return itens[:10]
+
+
+def noticias():
+    with _NOTICIAS_TRAVA:
+        if time.time() - _NOTICIAS["em"] < 600 and _NOTICIAS["itens"]:
+            return _NOTICIAS["itens"]
+        listas = []
+        for fonte, url in NOTICIAS_FEEDS:
+            try:
+                listas.append(_baixar_feed(fonte, url))
+            except Exception as e:
+                log.warning("notícias %s: %s", fonte, e)
+        # intercala as fontes (ge, g1, ge, g1...)
+        itens = [x for grupo in zip(*[l for l in listas if l]) for x in grupo] if listas else []
+        resto = [x for l in listas for x in l if x not in itens]
+        itens = (itens + resto)[:16]
+        if itens:
+            _NOTICIAS.update(em=time.time(), itens=itens)
+        else:
+            _NOTICIAS["em"] = time.time() - 480  # sem internet: tenta de novo em 2 min
+        return _NOTICIAS["itens"]
+
+
 def listar_midia():
     musicas = os.path.join(MIDIA, "musicas")
     playlists = {}
@@ -2410,6 +2461,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._arquivo_html("telao.html")
         if rota in ("/sorteio", "/sorteio/"):
             return self._arquivo_html("sorteio.html")
+        if rota == "/telao/noticias":
+            return self._json(200, {"itens": noticias(), "agora": time.time()}) if self._local() else self._json(403, {"erro": "só no próprio PC"})
         if rota == "/telao/sse":
             return self._sse() if self._local() else self._json(403, {"erro": "só no próprio PC"})
         if rota.startswith("/midia/"):

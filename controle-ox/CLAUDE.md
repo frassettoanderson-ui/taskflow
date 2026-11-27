@@ -25,6 +25,11 @@ Levantamento completo de 19/11/2026 em `levantamento-pc-telao-2026-11-19.md` (ag
 ## Virada (27/11/2026): OX Show sozinho
 OBS e REAPER fora da inicialização (atalhos em `C:\OXShow\desativados`) e fechados. `virada.py fazer|desfazer` (backups `config.json-antes-virada`, `dados.json-antes-virada`). Show das 21h = evento `evento-21h` na agenda (ag-21h ativo): COM25 2 → aos 3,5 s Red Zone em tela cheia com som + timecode MIDI próprio (25 qps, 94,5 s, loopMIDI) → aos 97 s COM25 1. O cue "Timeline" das 21:00 segue na agenda do Lumikit. Som: só o OX Show vai para a mesa (setSinkId "MBS16CH" no telão, no Vymber via CDP e no sorteio via `?saida=`); o padrão do Windows continua HDMI (usuário quer usar o PC sem som vazar). Vymber abre e toca sozinho (`vymber.abrir_automatico`). Restart: `schtasks /end` nem sempre mata o pythonw → conferir `Get-Process pythonw` e o log.
 
+## Template do telão (27/11/2026)
+- O LED é 2816x960; o PC manda 1920x1080 e a NovaStar estica. O `#palco` do `telao.html` é desenhado em 2816x960 e comprimido com `scale(innerWidth/2816, innerHeight/960)`; no LED volta à proporção certa (a prévia do painel já mostra no formato do LED). Vídeo da moldura: 2072x792 com `object-fit:fill`.
+- Coluna: logo, relógio (Archivo 900, dois-pontos em quadrados vermelhos), data, clima Open-Meteo (ícone pelo `weather_code`, mín/máx/chuva), "Anuncie aqui" revezando com os banners (`anuncio_titulo`/`anuncio_texto` no `telao_template`, opcionais).
+- Faixa de baixo: parceiros 20 s, passa uma faixa vermelha inclinada e entram 3 notícias de 9 s cada. Notícias: `GET /telao/noticias` (só localhost) lê o RSS do ge e do g1 (grátis, sem chave), guarda 10 min e tira notícia pesada pelo filtro `NOTICIAS_FORA`.
+
 ## Sorteio no OX Show (27/11/2026)
 - Página `oxshow/sorteio.html` servida em `/sorteio` (a cena "sorteio" aponta o telão para `http://127.0.0.1:8710/sorteio`). Palco 1920x1080 (o LED mostra o 16:9; o `led` 2816x976 do config não vale).
 - Estilo do show das 21h (Red Zone): fumaça vermelha WebGL, letras de pedra, rolo 3D, lajes dos 5 finalistas, varredura e desmoronamento, final em duas lajes e contagem = trecho do próprio Red Zone (`contagem.mp4`, vencedor entra aos 4,74 s).
