@@ -33,6 +33,7 @@ OBS e REAPER fora da inicialização (atalhos em `C:\OXShow\desativados`) e fech
 - Fim: o nome do ganhador fica 1 min; depois a página chama `POST /api/sorteio/fim` e o OX Show roda a cena `normal` (telão na programação, música do dia, luz pelo horário). Se começar outro sorteio ou voltarem ao início antes, não dispara.
 - Mídia (fora do git) em `C:\OXShow\midia\sorteio\`: `abertura/fundo/contagem.mp4` (1920x1080, recorte 3200:1800:917:0 nos dois primeiros para esconder legenda queimada), `pedra.jpg`, `fontes/*.woff2`, `sons/*.mp3` (SFX Kit). Vídeos antigos 2816 em `bak-2816\`.
 - Teste: `/sorteio?demo=40&atraso=300` ou `?demo=aovivo:3`.
+- Botão "Sorteio de teste" no painel (aba Sorteio): `POST /api/sorteio/teste` põe um comando local que vai na próxima `/api/sorteio/sync` (vale 20 s); a página sorteia 40 nomes inventados com rótulo "Sorteio de teste", luz e volta automática normais, ganhador não é guardado.
 
 ## Regra de ouro (até a virada)
 O **evento das 21h (seg-sex)** continua no REAPER até a migração. Por isso: agenda vem **desativada**, `telao.abrir_automatico=false`, e `janela_protegida` trava comandos manuais 20:58–21:03 em dias úteis. Migração = testar fora do horário → desligar REAPER/OBS do início do Windows (as tarefas `Mudar_Para_Cena_*` já não existem; ver levantamento) → ativar agenda e `abrir_automatico` → tirar `janela_protegida`.
