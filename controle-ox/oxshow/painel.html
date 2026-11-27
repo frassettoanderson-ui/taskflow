@@ -1121,6 +1121,7 @@ function descPasso(p){
     case "blackout": return p.ligar ? "Luz: blackout ligado" : "Luz: blackout desligado";
     case "luz_cue": return p.acao === "soltar_todos" ? "Luz: desligar programa" : (p.acao === "soltar" ? "Luz: desligar programa " : "Luz: ligar programa ") + (p.rotulo || (+p.indice + 1));
     case "luz_restaurar": return "Luz: voltar à luz do horário";
+    case "som": return p.acao === "parar" ? "Som: parar" : "Som: " + semExt(p.arquivo) + (p.repetir === false ? "" : " (repetindo)");
     case "timecode": return `Luz: timecode para o Lumikit (${String(p.segundos).replace(".", ",")} s)`;
     case "ambiente": return "Ambiente: " + ((E && E.ambiente.cenas.find(c => String(c.id) === String(p.cena))) || {nome: "cena " + p.cena}).nome;
     case "espera": return `Esperar ${p.segundos}s`;

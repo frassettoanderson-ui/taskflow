@@ -92,6 +92,7 @@ class Estado:
         self.telao = {"modo": "padrao", "id": 0}
         self.musica = {"faixa": None, "id": 0, "volume": 0, "tocando": False}
         self.controle = {"pausado": False, "volume": 100}
+        self.som = {"arquivo": None, "id": 0, "repetir": False}  # som avulso (ex.: espera do sorteio), por cima de tudo
         self.clientes = 0
         self.ultimo_contato = 0.0
 
@@ -102,7 +103,7 @@ class Estado:
 
     def foto(self):
         t = self.telao_efetivo()
-        return {"telao": t, "musica": dict(self.musica), "controle": dict(self.controle),
+        return {"telao": t, "musica": dict(self.musica), "controle": dict(self.controle), "som": dict(self.som),
                 "template": {"ativo": False} if t.get("tela_cheia") else template_atual()}
 
     def telao_efetivo(self):
@@ -182,13 +183,43 @@ def telao_mostrar(passo):
     elif modo == "imagem":
         novo.update(arquivo=passo["arquivo"])
     elif modo == "site":
-        novo.update(url=passo["url"])
+        # o sorteio ocupa o LED inteiro (fora da moldura do template)
+        novo.update(url=passo["url"], tela_cheia=bool(passo.get("tela_cheia", "/sorteio" in passo["url"])))
     elif modo not in ("padrao", "preto"):
         raise ValueError(f"Modo de telão desconhecido: {modo}")
     ESTADO.telao = novo
     ESTADO.controle["pausado"] = False  # vídeo novo sempre começa tocando
     ESTADO.publicar()
     atualizar_som_video()
+
+
+SOM_PAUSOU = {"musica": False}
+
+
+def som_tocar(arquivo, repetir=True):
+    """Som avulso no telão (vai para a mesa como o resto). A música do dia pausa enquanto ele toca."""
+    if not os.path.isfile(caminho_midia("sons", arquivo)):
+        raise FileNotFoundError(f"Som não encontrado: {arquivo}")
+    if not ESTADO.som.get("arquivo") and not SOM_PAUSOU["musica"]:
+        try:
+            executar_passo({"tipo": "musica", "acao": "pausar"})
+            SOM_PAUSOU["musica"] = True
+        except Exception as e:
+            log.warning("som: não pausei a música (%s)", e)
+    ESTADO.som = {"arquivo": arquivo, "id": proximo_id(), "repetir": bool(repetir)}
+    ESTADO.publicar()
+
+
+def som_parar():
+    if ESTADO.som.get("arquivo"):
+        ESTADO.som = {"arquivo": None, "id": proximo_id(), "repetir": False}
+        ESTADO.publicar()
+    if SOM_PAUSOU["musica"]:
+        SOM_PAUSOU["musica"] = False
+        try:
+            executar_passo({"tipo": "musica", "acao": "retomar"})
+        except Exception as e:
+            log.warning("som: não retomei a música (%s)", e)
 
 
 def telao_controle(p):
@@ -582,6 +613,11 @@ def executar_passo(p, profundidade=0):
         else:
             acao = "release" if p.get("acao") == "soltar" else "press"
             lumikit(f"cues_{acao}/{int(p.get('pagina', 0))}/{int(p['indice'])}")
+    elif tipo == "som":
+        if p.get("acao") == "parar":
+            som_parar()
+        else:
+            som_tocar(p["arquivo"], p.get("repetir", True))
     elif tipo == "luz_restaurar":
         luz_restaurar()
     elif tipo == "luz_timeline":
@@ -2358,6 +2394,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"ok": False, "erro": str(e)})
             if st == 200 and params.get("c"):
                 log.info("sorteio: %s (%s)", params["c"], self._origem())
+                if params["c"] in ("geral", "aovivo"):
+                    som_parar()  # o som de espera do sorteio sai quando o sorteio começa
             return self._corpo(st, resp, "application/json; charset=utf-8")
         try:
             if rota == "/api/executar":

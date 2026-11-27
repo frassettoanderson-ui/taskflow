@@ -76,6 +76,7 @@
   <iframe id="site" class="camada" allow="autoplay; fullscreen; microphone; speaker-selection"></iframe>
 </div>
 <audio id="musica" preload="auto"></audio>
+<audio id="som" preload="auto"></audio>
 <div id="aviso">Reconectando ao OX Show...</div>
 <script>
 const $ = id => document.getElementById(id);
@@ -121,7 +122,9 @@ function aplicarTelao(t){
   } else if (t.modo === "site"){
     $("site").onload = () => { if ($("site").src !== "about:blank"){ mostrar($("site")); pararOutros($("site")); } };
     // sorteio: a página escolhe a própria saída de som (a mesa) pelo parâmetro "saida"
-    $("site").src = SAIDA && /\/sorteio/.test(t.url) ? t.url + (t.url.includes("?") ? "&" : "?") + "saida=" + encodeURIComponent(SAIDA) : t.url;
+    const src = SAIDA && /\/sorteio/.test(t.url) ? t.url + (t.url.includes("?") ? "&" : "?") + "saida=" + encodeURIComponent(SAIDA) : t.url;
+    $("site").src = src;
+    avisar("/telao/erro", {msg: "site aberto: " + src});  // só registro (não é erro)
   } else {
     mostrar(null); pararOutros(null);
   }
@@ -258,11 +261,24 @@ async function ajustarSaida(){
       saidaId = d.deviceId;
       avisar("/telao/erro", {msg: "saída de som ok: " + d.label});  // só registro (não é erro)
     }
-    for (const e of [...videos, audio]) if (e.sinkId !== saidaId) await e.setSinkId(saidaId);
+    for (const e of [...videos, audio, $("som")]) if (e.sinkId !== saidaId) await e.setSinkId(saidaId);
   } catch (e){ saidaId = null; avisar("/telao/erro", {msg: "saída de som: " + e.message}); }
 }
 ajustarSaida();
 setInterval(ajustarSaida, 30000);
+
+// ---------------- som avulso (espera do sorteio): toca por cima, em loop, até o OX Show mandar parar
+let somId = null;
+function aplicarSom(s){
+  if (s.id === somId) return;
+  somId = s.id;
+  const el = $("som");
+  if (!s.arquivo){ el.pause(); el.removeAttribute("src"); el.load(); return; }
+  el.loop = !!s.repetir;
+  el.src = urlMidia("sons/" + s.arquivo);
+  el.currentTime = 0;
+  tocar(el);
+}
 
 // ---------------- canal com o OX Show (reconecta sozinho)
 let ultimoDado = Date.now();
@@ -275,6 +291,7 @@ function conectar(){
     aplicarTemplate(estado.template || {});
     aplicarTelao(estado.telao);
     aplicarMusica(estado.musica);
+    aplicarSom(estado.som || {});
     aplicarControle(estado.controle || {});
   };
   es.onerror = () => { $("aviso").style.display = "block"; };
