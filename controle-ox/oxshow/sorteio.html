@@ -316,6 +316,7 @@ function tambores(ligar){
 
 /* ------------------------------------------------------------------ luz (Lumikit pelo OX Show) */
 function luz(fase){
+  if (DEMO && !Q.has("luz")) return;  // demonstração não mexe na luz da academia (só com &luz=1)
   fetch("/api/sorteio/luz", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({fase})}).catch(() => {});
 }
 
