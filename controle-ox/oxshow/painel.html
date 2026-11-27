@@ -2049,9 +2049,7 @@ $("soVivo").onclick = () => soSortear("aovivo");
 $("soNext").onclick = () => soCmd("next");
 $("soHome").onclick = () => soCmd("home", "Sorteio no início");
 $("soTeste").onclick = async () => {
-  if (!confirm("Fazer um sorteio de teste?
-
-Roda o sorteio completo no telão com 40 nomes inventados. O ganhador não vale e não entra na lista.")) return;
+  if (!confirm("Fazer um sorteio de teste?\n\nRoda o sorteio completo no telão com 40 nomes inventados. O ganhador não vale e não entra na lista.")) return;
   soOcupado = true; renderSorteio();
   try { const d = await api("/api/sorteio/teste", "POST", {quantos: 40}); soMsg(d.abriu ? "Abrindo o sorteio no telão e sorteando 40 nomes inventados" : "Sorteio de teste com 40 nomes inventados"); }
   catch(e){ soMsg(e.message); }
