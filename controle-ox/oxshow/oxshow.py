@@ -192,6 +192,8 @@ def telao_mostrar(passo):
     ESTADO.controle["pausado"] = False  # vídeo novo sempre começa tocando
     ESTADO.publicar()
     atualizar_som_video()
+    if SORTEIO_MUSICA["volume"] is not None and not sorteio_no_telao():
+        threading.Thread(target=sorteio_musica_voltar, daemon=True).start()
 
 
 SOM_PAUSOU = {"musica": False}
@@ -2118,11 +2120,48 @@ def sorteio_sync(corpo):
         return 502, json.dumps({"ok": False, "erro": f"Servidor do sorteio não respondeu ({e})"}).encode("utf-8")
 
 
-# Luz do sorteio (Lumikit): fita LED vermelha acesa do começo ao fim (cena 12 "Fita RED ON" da página 0;
-# solta os cues para o LED branco do "4:30"/"19:00" não ficar por cima). No fim volta pelo horário (cena "normal").
+# Luz do sorteio (Lumikit): cena 5 "SORTEIO" da página 0 = PAR LED com strobo vermelho (como a cena 0 STROBO)
+# + movings acesos na parede (valores da cena 10 PAREDE) + fita LED vermelha (Fita1 relé 1). Solta os cues para o
+# LED branco do "4:30"/"19:00" não ficar por cima. PAR e moving só acendem com a cênica ligada (Izy, manual).
+# No fim volta pelo horário (cena "normal").
 SORTEIO_LUZ = {
-    "vermelho": ["main_set_blackout_off", "cues_release_all", "edmx_change_scene/0/12"],
+    "vermelho": ["main_set_blackout_off", "cues_release_all", "edmx_change_scene/0/5"],
 }
+
+# Música durante o sorteio: não para, só abaixa; volta ao volume de antes quando sai o ganhador
+SORTEIO_MUSICA = {"volume": None}
+SORTEIO_MUSICA_LOCK = threading.Lock()
+SORTEIO_MUSICA_FRACAO = 0.5  # volume durante o sorteio = metade do normal
+
+
+def sorteio_musica_baixar():
+    with SORTEIO_MUSICA_LOCK:
+        som_parar(retomar=True)  # tira o som de espera e devolve a música que ele tinha pausado
+        try:
+            if vymber_aberto():
+                atual = _vy_js("(() => { const jp = jQuery('.player').data('jPlayer'); return jp ? Math.round(jp.options.volume * 100) : null; })()")
+                if SORTEIO_MUSICA["volume"] is None and atual is not None:
+                    SORTEIO_MUSICA["volume"] = int(atual)
+                base = SORTEIO_MUSICA["volume"] if SORTEIO_MUSICA["volume"] is not None else (atual or 50)
+                vymber_comando({"tipo": "volume", "volume": max(3, round(base * SORTEIO_MUSICA_FRACAO))})
+                log.info("sorteio: música do dia abaixada (%s -> %s)", base, max(3, round(base * SORTEIO_MUSICA_FRACAO)))
+        except Exception as e:
+            log.warning("sorteio: não abaixei a música (%s)", e)
+
+
+def sorteio_musica_voltar():
+    with SORTEIO_MUSICA_LOCK:
+        som_parar(retomar=True)
+        v = SORTEIO_MUSICA["volume"]
+        if v is None:
+            return
+        try:
+            if vymber_aberto():
+                vymber_comando({"tipo": "volume", "volume": v})
+                log.info("sorteio: música do dia de volta ao volume %s", v)
+            SORTEIO_MUSICA["volume"] = None
+        except Exception as e:
+            log.warning("sorteio: não voltei o volume da música (%s)", e)
 SORTEIO_LUZ_LOCK = threading.Lock()
 SORTEIO_LOCAL = []  # comandos do próprio OX Show para a página do sorteio (sorteio de teste); vão na próxima sincronização
 SORTEIO_LOCAL_LOCK = threading.Lock()
@@ -2481,11 +2520,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(500, {"ok": False, "erro": f"Não consegui abrir o sorteio no telão: {e}"})
             with SORTEIO_LOCAL_LOCK:
                 SORTEIO_LOCAL.append({"cmd": "teste", "quantos": n, "em": time.time()})
-            som_parar(retomar=False)
+            threading.Thread(target=sorteio_musica_baixar, daemon=True).start()
             log.info("sorteio: teste com %d nomes (%s)", n, self._origem())
             return self._json(200, {"ok": True, "quantos": n, "abriu": abriu})
+        if rota == "/api/sorteio/ganhou":
+            threading.Thread(target=sorteio_musica_voltar, daemon=True).start()  # saiu o ganhador: música no volume normal
+            return self._json(200, {"ok": True})
         if rota == "/api/sorteio/fim":
-            # 1 min depois do ganhador: telão volta para a programação, música do dia e luz pelo horário
+            # 30 s depois do ganhador: telão volta para a programação e luz pelo horário
             threading.Thread(target=rodar_cena, args=("normal",), kwargs={"origem": "Sorteio (fim automático)"}, daemon=True).start()
             return self._json(200, {"ok": True})
         if rota == "/api/sorteio/luz":
@@ -2506,7 +2548,8 @@ class Handler(BaseHTTPRequestHandler):
             if st == 200 and params.get("c"):
                 log.info("sorteio: %s (%s)", params["c"], self._origem())
                 if params["c"] in ("geral", "aovivo"):
-                    som_parar(retomar=False)  # o som de espera sai quando o sorteio começa; a música volta no "Voltar ao normal"
+                    # o som de espera sai quando o sorteio começa; a música do dia continua, mais baixa
+                    threading.Thread(target=sorteio_musica_baixar, daemon=True).start()
             return self._corpo(st, resp, "application/json; charset=utf-8")
         try:
             if rota == "/api/executar":

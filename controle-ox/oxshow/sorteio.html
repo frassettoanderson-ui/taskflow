@@ -720,6 +720,7 @@ async function sortear(o){
     $("venConta").textContent = `Entre ${n} ${ehVivo ? "pessoas treinando agora" : "alunos"}`;
     fx.alvo = .6;
     voltarDepois(gen, performance.now());
+    if (!DEMO) fetch("/api/sorteio/ganhou", {method: "POST"}).catch(() => {});  // música volta ao volume normal
     clarao(1, 900); tremer(26, 900);
     explosao(W / 2, H * .45, 260); setTimeout(() => explosao(W * .2, H * .6, 120), 250); setTimeout(() => explosao(W * .8, H * .6, 120), 420);
     tocar("aplausos", {vol: .55, em: .9});
@@ -746,14 +747,14 @@ function limparPalco(){
   legenda("legAb", ""); legenda("legArena", "");
   pedacos = [];
 }
-/* 1 minuto com o ganhador na tela; depois o OX Show roda a cena "Academia normal"
+/* 30 s com o ganhador na tela; depois o OX Show roda a cena "Academia normal"
    (telão volta para a programação, música do dia, luz de acordo com o horário) */
 function voltarDepois(g, t0){
   setTimeout(() => {
     if (g !== gen) return;  // começou outro sorteio ou voltaram ao início antes
     if (DEMO) return voltarInicio();
     fetch("/api/sorteio/fim", {method: "POST"}).catch(() => {});
-  }, Math.max(0, 60000 - (performance.now() - t0)));
+  }, Math.max(0, 30000 - (performance.now() - t0)));
 }
 function voltarInicio(){
   gen++; rodando = false; limparPalco(); status = "idle"; fx.alvo = 0;
