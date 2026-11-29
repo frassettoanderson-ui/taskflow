@@ -649,7 +649,10 @@ def executar_passo(p, profundidade=0):
     if tipo == "telao":
         telao_mostrar(p)
     elif tipo == "musica":
-        if not ESTADO.musica.get("faixa") and p.get("acao") in ("pausar", "retomar") and vymber_aberto():
+        if not ESTADO.musica.get("faixa") and p.get("acao") in ("pausar", "retomar") and youtube_aberto():
+            # YouTube tocando: pausa/retoma ele mesmo (mandar "tocar" ao Vymber fecharia o YouTube)
+            youtube_comando({"tipo": "pausar" if p["acao"] == "pausar" else "tocar"})
+        elif not ESTADO.musica.get("faixa") and p.get("acao") in ("pausar", "retomar") and vymber_aberto():
             # música do dia = Vymber: pausa/retoma pelo próprio player (sem tecla de mídia do Windows)
             vymber_comando({"tipo": "pausar" if p["acao"] == "pausar" else "tocar"})
         elif not ESTADO.musica.get("faixa") and p.get("acao") in ("pausar", "retomar", "proxima", "anterior"):
@@ -2246,32 +2249,50 @@ SORTEIO_MUSICA_LOCK = threading.Lock()
 SORTEIO_MUSICA_FRACAO = 0.5  # volume durante o sorteio = metade do normal
 
 
+def _musica_tocando_volume():
+    """Quem está tocando a música da academia agora e o volume dele: ("youtube", v) ou ("vymber", v)."""
+    if youtube_aberto():
+        v = _yt_js("(() => { const p = document.getElementById('movie_player'); return p && p.getVolume ? Math.round(p.getVolume()) : null; })()")
+        return "youtube", (int(v) if isinstance(v, (int, float)) else None)
+    if vymber_aberto():
+        v = _vy_js("(() => { const jp = jQuery('.player').data('jPlayer'); return jp ? Math.round(jp.options.volume * 100) : null; })()")
+        return "vymber", (int(v) if isinstance(v, (int, float)) else None)
+    return None, None
+
+
+def _musica_volume(onde, v):
+    (youtube_comando if onde == "youtube" else vymber_comando)({"tipo": "volume", "volume": v})
+
+
 def sorteio_musica_baixar():
+    """Sorteio começou: a música que está tocando (YouTube ou Vymber) NÃO para, só abaixa (pedido 29/11)."""
     with SORTEIO_MUSICA_LOCK:
-        som_parar(retomar=True)  # tira o som de espera e devolve a música que ele tinha pausado
+        som_parar(retomar=False)  # som avulso (se houver) sai; a música não é mexida
         try:
-            if vymber_aberto():
-                atual = _vy_js("(() => { const jp = jQuery('.player').data('jPlayer'); return jp ? Math.round(jp.options.volume * 100) : null; })()")
-                if SORTEIO_MUSICA["volume"] is None and atual is not None:
-                    SORTEIO_MUSICA["volume"] = int(atual)
-                base = SORTEIO_MUSICA["volume"] if SORTEIO_MUSICA["volume"] is not None else (atual or 50)
-                vymber_comando({"tipo": "volume", "volume": max(3, round(base * SORTEIO_MUSICA_FRACAO))})
-                log.info("sorteio: música do dia abaixada (%s -> %s)", base, max(3, round(base * SORTEIO_MUSICA_FRACAO)))
+            onde, atual = _musica_tocando_volume()
+            if not onde:
+                return
+            if SORTEIO_MUSICA["volume"] is None or SORTEIO_MUSICA.get("onde") != onde:
+                SORTEIO_MUSICA.update(volume=atual if atual is not None else 50, onde=onde)
+            novo = max(3, round(SORTEIO_MUSICA["volume"] * SORTEIO_MUSICA_FRACAO))
+            _musica_volume(onde, novo)
+            log.info("sorteio: música (%s) abaixada (%s -> %s)", onde, SORTEIO_MUSICA["volume"], novo)
         except Exception as e:
             log.warning("sorteio: não abaixei a música (%s)", e)
 
 
 def sorteio_musica_voltar():
     with SORTEIO_MUSICA_LOCK:
-        som_parar(retomar=True)
-        v = SORTEIO_MUSICA["volume"]
+        som_parar(retomar=False)
+        v, onde = SORTEIO_MUSICA["volume"], SORTEIO_MUSICA.get("onde")
         if v is None:
             return
         try:
-            if vymber_aberto():
-                vymber_comando({"tipo": "volume", "volume": v})
-                log.info("sorteio: música do dia de volta ao volume %s", v)
-            SORTEIO_MUSICA["volume"] = None
+            agora_onde, _ = _musica_tocando_volume()
+            if agora_onde == onde:
+                _musica_volume(onde, v)
+                log.info("sorteio: música (%s) de volta ao volume %s", onde, v)
+            SORTEIO_MUSICA.update(volume=None, onde=None)
         except Exception as e:
             log.warning("sorteio: não voltei o volume da música (%s)", e)
 SORTEIO_LUZ_LOCK = threading.Lock()
