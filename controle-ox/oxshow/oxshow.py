@@ -1640,6 +1640,67 @@ def laco_vigia():
             log.exception("vigia do telão")
 
 
+LUMIKIT_EXE = r"C:\Program Files\Lumikit\LumikitSHOW.exe"
+
+
+def lumikit_rodando():
+    r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq LumikitSHOW.exe", "/NH"], capture_output=True, text=True,
+                       timeout=15, creationflags=0x08000000)
+    return "lumikitshow.exe" in (r.stdout or "").lower()
+
+
+def laco_lumikit():
+    """O Lumikit abre pela pasta Inicializar do Windows. Em 29/11/2026 o Windows travou na entrada (PerUserSetup
+    das 04:30 às 09:01) e não abriu nada da inicialização: a agenda do Lumikit perdeu a luz do dia das 07:30.
+    Daqui: das 04:45 às 23:50 (o "Desligar Soft" fecha o Lumikit às 23:55), se ele não estiver aberto, abre; e se o
+    horário da luz do dia da agenda dele já passou (seg-sex 04:40, sáb-dom 07:30), acende a luz de agora pelo horário.
+    lumikit.vigia=false desliga."""
+    while True:
+        time.sleep(60)
+        try:
+            if not CFG["lumikit"].get("vigia", True) or not os.path.exists(LUMIKIT_EXE):
+                continue
+            if not CFG["lumikit"].get("url", "http://127.0.0.1:5000").startswith("http://127.0.0.1:5000"):
+                continue  # Lumikit de teste (falso): não é o desta máquina
+            agora = datetime.datetime.now()
+            hm = agora.hour * 60 + agora.minute
+            if not (4 * 60 + 45 <= hm < 23 * 60 + 50) or em_janela_21h():
+                continue
+            if ctypes.windll.kernel32.GetTickCount64() < 10 * 60 * 1000:
+                continue  # logo depois de ligar, a inicialização do Windows ainda deve abrir o Lumikit
+            if lumikit_rodando():
+                continue
+            log.warning("Lumikit fechado: abrindo pelo OX Show")
+            subprocess.Popen([LUMIKIT_EXE], cwd=os.path.dirname(LUMIKIT_EXE))
+            pronto = False
+            for _ in range(36):  # até 3 min para a API responder
+                time.sleep(5)
+                try:
+                    lumikit("main_is_blackout_on")
+                    pronto = True
+                    break
+                except ConnectionError:
+                    pass
+            if not pronto:
+                registrar("luz", "Lumikit estava fechado: aberto pelo OX Show, mas não respondeu", ["API do Lumikit sem resposta em 3 min"])
+                time.sleep(240)
+                continue
+            time.sleep(10)  # deixa o show carregar
+            luz_dia = 4 * 60 + 40 if agora.weekday() < 5 else 7 * 60 + 30
+            agora = datetime.datetime.now()
+            hm = agora.hour * 60 + agora.minute
+            if hm >= luz_dia and not em_janela_21h():
+                try:
+                    luz_restaurar()
+                    registrar("luz", "Lumikit estava fechado: aberto pelo OX Show e luz acesa pelo horário", [])
+                except ConnectionError as e:
+                    registrar("luz", "Lumikit estava fechado: aberto pelo OX Show, luz não acendeu", [str(e)])
+            else:
+                registrar("luz", "Lumikit estava fechado: aberto pelo OX Show", [], "a agenda dele acende a luz no horário")
+        except Exception:
+            log.exception("vigia do Lumikit")
+
+
 def em_janela_21h():
     """Seg-sex 20:57-21:03, enquanto o show das 21h ainda é do REAPER/OBS (telao.ceder_21h)."""
     if not CFG["telao"].get("ceder_21h", True):
@@ -2793,6 +2854,7 @@ def main():
     threading.Thread(target=laco_agenda, daemon=True).start()
     threading.Thread(target=laco_insercoes, daemon=True).start()
     threading.Thread(target=laco_vigia, daemon=True).start()
+    threading.Thread(target=laco_lumikit, daemon=True).start()
     threading.Thread(target=laco_ceder_21h, daemon=True).start()
     threading.Thread(target=laco_vymber_auto, daemon=True).start()
     threading.Thread(target=laco_saida_som, daemon=True).start()
