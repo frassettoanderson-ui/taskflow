@@ -199,11 +199,12 @@ def telao_mostrar(passo):
 SOM_PAUSOU = {"musica": False}
 
 
-def som_tocar(arquivo, repetir=True):
-    """Som avulso no telão (vai para a mesa como o resto). A música do dia pausa enquanto ele toca."""
+def som_tocar(arquivo, repetir=True, pausar_musica=True):
+    """Som avulso no telão (vai para a mesa como o resto). A música do dia pausa enquanto ele toca,
+    a não ser que pausar_musica=False (música de espera do sorteio: toca por cima, a música só abaixa)."""
     if not os.path.isfile(caminho_midia("sons", arquivo)):
         raise FileNotFoundError(f"Som não encontrado: {arquivo}")
-    if not ESTADO.som.get("arquivo") and not SOM_PAUSOU["musica"]:
+    if pausar_musica and not ESTADO.som.get("arquivo") and not SOM_PAUSOU["musica"]:
         try:
             executar_passo({"tipo": "musica", "acao": "pausar"})
             SOM_PAUSOU["musica"] = True
@@ -675,7 +676,9 @@ def executar_passo(p, profundidade=0):
         if p.get("acao") == "parar":
             som_parar()
         else:
-            som_tocar(p["arquivo"], p.get("repetir", True))
+            if p.get("musica") == "abaixar":  # música de espera do sorteio: a música do dia não para, só abaixa
+                sorteio_musica_baixar(parar_som=False)
+            som_tocar(p["arquivo"], p.get("repetir", True), pausar_musica=p.get("musica") != "abaixar")
     elif tipo == "luz_restaurar":
         luz_restaurar()
     elif tipo == "luz_timeline":
@@ -2264,10 +2267,12 @@ def _musica_volume(onde, v):
     (youtube_comando if onde == "youtube" else vymber_comando)({"tipo": "volume", "volume": v})
 
 
-def sorteio_musica_baixar():
-    """Sorteio começou: a música que está tocando (YouTube ou Vymber) NÃO para, só abaixa (pedido 29/11)."""
+def sorteio_musica_baixar(parar_som=True):
+    """Sorteio na tela/começou: a música que está tocando (YouTube ou Vymber) NÃO para, só abaixa (pedido 29/11).
+    parar_som=False na tela de espera (a música de espera toca por cima); quando o sorteio começa ela sai."""
     with SORTEIO_MUSICA_LOCK:
-        som_parar(retomar=False)  # som avulso (se houver) sai; a música não é mexida
+        if parar_som:
+            som_parar(retomar=False)  # som avulso (se houver) sai; a música não é mexida
         try:
             onde, atual = _musica_tocando_volume()
             if not onde:
