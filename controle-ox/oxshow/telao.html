@@ -65,6 +65,7 @@
   #logos .nome{font-family:var(--f-num);font-weight:900;font-style:italic;font-stretch:118%;font-size:64px;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
   #logos img.alto{max-height:128px}
   #logos img.largo{max-height:136px;max-width:460px}
+  #logos img.medio{max-height:150px;max-width:420px}  /* selo (OXPRO): sem isso fica pequeno ao lado dos outros */
   #noticias{padding:0 60px 0 0;gap:44px}
   #noticias .rot{height:100%;flex:none;display:flex;align-items:center;padding:0 64px 0 56px;background:var(--vermelho);
     clip-path:polygon(0 0,100% 0,calc(100% - 44px) 100%,0 100%)}
@@ -291,6 +292,7 @@ function mostrarParceiros(){
     im.onload = () => {
       const r = im.naturalWidth / im.naturalHeight;
       if (r < 2.3) im.classList.add("alto");
+      else if (r <= 2.8) im.classList.add("medio");
       else if (r > 2.8 && r < 4) im.classList.add("largo");  // logo + nome lado a lado (Raniandark)
     };
     cel.append(im); return cel;
