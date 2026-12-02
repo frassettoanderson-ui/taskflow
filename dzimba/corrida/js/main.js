@@ -267,7 +267,8 @@
     $('#lotes').innerHTML = lis;
     $('#lote-rot').textContent = la + 'º lote' + (la === tot ? ' · último' : '');
     if (la === tot) $('#lotes-aviso').innerHTML = 'Este é o <b>último lote</b>. Quando ele acabar, as inscrições se encerram.';
-    if (cfg.lote && cfg.lote.restantes <= 10 && !cfg.esgotado) {
+    if (cfg.lote && cfg.lote.restantes == null && la < tot) $('#lotes-aviso').innerHTML = 'O <b>' + la + 'º lote está aberto</b>. Quando ele fechar, entra o próximo, e <b>a cada lote o valor aumenta</b>.';
+    if (cfg.lote && cfg.lote.restantes != null && cfg.lote.restantes <= 10 && !cfg.esgotado) {
       var rv = $('#vagas'); rv.textContent = cfg.lote.restantes === 1 ? 'resta 1 vaga neste lote!' : 'restam ' + cfg.lote.restantes + ' vagas neste lote'; rv.hidden = false;
     }
     if (cfg.esgotado) {
@@ -282,7 +283,7 @@
       if (cfg.valor) $('#preco-zap').textContent = 'R$ ' + brl(cfg.valor);
       return;
     }
-    $('#preco-pix').textContent = 'R$ ' + brl(cfg.valor);
+    $('#preco-pix').textContent = 'R$ ' + brl(cupom ? cupom.valor : cfg.valor);
     $('#preco-cartao').textContent = '(com juros da maquininha)';   // o valor final depende das parcelas que a pessoa escolher
     var c = $('#valor-cartao');
     c.textContent = 'ou R$ ' + brl(cfg.valorCartao) + ' no cartão' + (cfg.maxParcelas > 1 ? ', em até ' + cfg.maxParcelas + 'x' : '') + ' (com a taxa da operadora)';
@@ -340,8 +341,26 @@
 
   function dados() {
     var nivel = $('input[name=nivel]:checked', form);
-    return { nome: form.nome.value.trim(), whatsapp: form.whatsapp.value, cpf: form.cpf.value, email: form.email.value.trim(), nivel: nivel ? nivel.value : '', patrocinadores: form.patrocinadores.checked };
+    return { nome: form.nome.value.trim(), whatsapp: form.whatsapp.value, cpf: form.cpf.value, email: form.email.value.trim(), nivel: nivel ? nivel.value : '', patrocinadores: form.patrocinadores.checked, cupom: cupom ? cupom.codigo : '' };
   }
+
+  // cupom de desconto: confere no servidor e troca o valor do PIX; o cartão cobra o valor do cupom + a taxa
+  var cupom = null, cupomOk = $('.cupom__ok', form), cupomLinha = $('.cupom__linha', form);
+  $('[data-cupom-abre]', form).addEventListener('click', function () { this.hidden = true; cupomLinha.hidden = false; form.cupom.focus(); });
+  function aplicarCupom() {
+    erro.hidden = true; form.cupom.classList.remove('invalido');
+    var c = form.cupom.value.trim();
+    if (!c) { cupom = null; cupomOk.hidden = true; aplicarConfig(); return; }
+    fetch(API + 'cupom/' + encodeURIComponent(c)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j) { cupom = null; cupomOk.hidden = true; aplicarConfig(); form.cupom.classList.add('invalido'); mostraErro('Cupom não encontrado. Confira o código.'); return; }
+      cupom = j; aplicarConfig();
+      cupomOk.textContent = 'Cupom ' + j.codigo.toUpperCase() + ' aplicado: R$ ' + brl(j.valor) + ' no PIX';
+      cupomOk.hidden = false;
+    }).catch(function () { mostraErro('Não deu para conferir o cupom agora. Tente de novo.'); });
+  }
+  $('[data-cupom-aplica]', form).addEventListener('click', aplicarCupom);
+  form.cupom.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); aplicarCupom(); } });
+  form.cupom.addEventListener('input', function () { if (cupom) { cupom = null; cupomOk.hidden = true; aplicarConfig(); } });
   function mostraErro(t) { erro.textContent = t; erro.hidden = false; }
   function validar(d) {
     $$('input', form).forEach(function (i) { i.classList.remove('invalido'); });
@@ -360,6 +379,7 @@
   }
   function falhou(j) {
     if (j && j.error === 'esgotado') return 'As vagas acabaram.';
+    if (j && j.error === 'cupom_invalido') return 'Esse cupom não vale. Confira o código ou apague para pagar o valor normal.';
     if (j && j.error === 'dados_invalidos') return 'Confira os dados (nome completo, WhatsApp, CPF e e-mail) e tente de novo.';
     return 'Não deu para gerar o pagamento agora. Tente de novo em instantes.';
   }
@@ -371,7 +391,8 @@
     var txt = 'Olá! Quero garantir minha vaga no *Curso Treinamento de Corrida de Rua* (12/12).\n\n' +
       'Nome: ' + d.nome + '\nWhatsApp: ' + d.whatsapp + '\nCPF: ' + d.cpf + '\nE-mail: ' + d.email + (d.nivel ? '\nNível: ' + NIVEIS[d.nivel] : '') +
       '\nAutorizo compartilhar meus contatos com os patrocinadores: ' + (d.patrocinadores ? 'SIM' : 'não') +
-      (cfg.valor ? '\n\nValor: R$ ' + brl(cfg.valor) + (cfg.lote ? ' (' + cfg.lote.numero + 'º lote)' : '') : '');
+      (d.cupom ? '\nCupom: ' + d.cupom.toUpperCase() : '') +
+      (cfg.valor ? '\n\nValor: R$ ' + brl(cupom ? cupom.valor : cfg.valor) + (cfg.lote ? ' (' + cfg.lote.numero + 'º lote)' : '') : '');
     window.open(ZAP + encodeURIComponent(txt), '_blank', 'noopener');
   }
   $('[data-zap]', form).addEventListener('click', enviarZap);

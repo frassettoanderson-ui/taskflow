@@ -349,7 +349,7 @@ iframe.previa { width: 100%; height: 60vh; border: 0; border-radius: 4px; backgr
     $('#c-presentes').textContent = r.presentes;
     $('#c-patro').textContent = '(' + (r.patrocinadores || 0) + ')';
     $('#c-cert').textContent = r.certificados;
-    $('#sub-evento').textContent = '12/12/2026 · Praia Hotel · ' + (ev.lote ? ev.lote.numero + 'º lote ' + brl(ev.valor) + ' (restam ' + ev.lote.restantes + ' de ' + ev.lote.vagas + ')' : 'lotes esgotados') + ' · vendidas ' + ev.vendidos + '/' + ev.vagas + (ev.pagamento ? '' : ' · pagamento online DESLIGADO');
+    $('#sub-evento').textContent = '12/12/2026 · Praia Hotel · ' + (ev.lote ? ev.lote.numero + 'º lote ' + brl(ev.valor) + (ev.lote.restantes == null ? ' (aberto, sem limite de vagas)' : ' (restam ' + ev.lote.restantes + ' de ' + ev.lote.vagas + ')') : 'lotes esgotados') + ' · vendidas ' + ev.vendidos + '/' + ev.vagas + (ev.pagamento ? '' : ' · pagamento online DESLIGADO');
 
     var on = dados.whatsapp.estado === 'open';
     var est = $('#zap-estado');
@@ -400,7 +400,7 @@ iframe.previa { width: 100%; height: 60vh; border: 0; border-radius: 4px; backgr
     }
     return '<tr>' +
       '<td class="num">' + (i.ordem || '') + '</td>' +
-      '<td><div class="nome">' + esc(i.nome) + '</div><div class="sub"><a href="https://wa.me/55' + esc(i.whatsapp) + '" target="_blank" rel="noopener">' + esc(fone(i.whatsapp)) + '</a> · ' + esc(i.email || 'sem e-mail') + (i.patrocinadores ? ' · <span class="tag ok" title="Autorizou compartilhar os contatos com os patrocinadores">patrocinadores</span>' : '') + '</div></td>' +
+      '<td><div class="nome">' + esc(i.nome) + '</div><div class="sub"><a href="https://wa.me/55' + esc(i.whatsapp) + '" target="_blank" rel="noopener">' + esc(fone(i.whatsapp)) + '</a> · ' + esc(i.email || 'sem e-mail') + (i.patrocinadores ? ' · <span class="tag ok" title="Autorizou compartilhar os contatos com os patrocinadores">patrocinadores</span>' : '') + (i.cupom ? ' · <span class="tag" title="Usou cupom de desconto">cupom ' + esc(i.cupom.toUpperCase()) + '</span>' : '') + '</div></td>' +
       '<td>' + esc(NIVEL[i.nivel] || '—') + '</td>' +
       '<td>' + pagto + '</td>' +
       '<td>' + grupo + '</td>' +

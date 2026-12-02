@@ -28,6 +28,13 @@ const LOTES = String(process.env.LOTES || '30:99.90,30:119.90,60:139.90').split(
 const MAX_PARCELAS = Number(process.env.MAX_PARCELAS || '1');
 const TAXA_CARTAO = Number(process.env.TAXA_CARTAO || '0.0498');   // repassada inteira a quem paga no cartão
 const VAGAS = LOTES.reduce((s, l) => s + l.vagas, 0);
+// LOTE_ABERTO=n segura a venda no lote n SEM limite de vagas, até tirar do .env (pedido do dono em 02/12: "deixa o 1º lote aberto até eu avisar").
+// A capacidade total (soma das vagas dos lotes) continua valendo.
+const LOTE_ABERTO = Number(process.env.LOTE_ABERTO || 0);
+// CUPONS="codigo:valor,...": com o cupom o PIX sai pelo valor dele e o cartão pelo valor + taxa (como sem cupom). Vale em qualquer lote.
+const CUPONS = Object.fromEntries(String(process.env.CUPONS || 'franrunners:59.90').split(',').map(s => s.trim().split(':'))
+  .filter(([c, v]) => c && Number(v) > 0).map(([c, v]) => [c.trim().toLowerCase(), Number(v)]));
+const cupomDe = c => { const k = String(c || '').trim().toLowerCase(); return !k ? null : CUPONS[k] ? { codigo: k, valor: CUPONS[k] } : false; };
 const PORT = Number(process.env.PORT || '8404');
 const SEGREDO = process.env.SEGREDO || ADMIN_KEY || 'dzimba';        // assina os links públicos dos certificados
 const CERT_AUTO_EM = process.env.CERT_AUTO_EM || '2026-12-12T19:30:00-03:00'; // envio automático dos certificados
@@ -64,7 +71,8 @@ const NIVEIS = ['iniciante', 'intermediario', 'avancado'];
 const pagos = () => Object.values(db).filter(r => r.status === 'approved' && !r.oculto);
 const vendidos = () => pagos().filter(r => r.metodo !== 'cortesia').length;
 const esgotado = () => vendidos() >= VAGAS;
-function loteAtual() {   // { numero, vagas, valor, restantes } ou null se acabou
+function loteAtual() {   // { numero, vagas, valor, restantes } ou null se acabou (restantes null = lote aberto, sem limite)
+  if (LOTE_ABERTO && !esgotado()) { const l = LOTES.find(x => x.numero === LOTE_ABERTO); if (l) return { ...l, vagas: null, restantes: null }; }
   let n = vendidos();
   for (const l of LOTES) { if (n < l.vagas) return { ...l, restantes: l.vagas - n }; n -= l.vagas; }
   return null;
@@ -106,14 +114,23 @@ app.get('/api/config', (_req, res) => {
   });
 });
 
+// confere o cupom digitado no checkout
+app.get('/api/cupom/:codigo', (req, res) => {
+  const c = cupomDe(req.params.codigo);
+  if (!c) return res.status(404).json({ error: 'cupom_invalido' });
+  res.json({ codigo: c.codigo, valor: c.valor, valorCartao: valorCartao(c.valor) });
+});
+
 // cria a inscrição + cobrança PIX
 app.post('/api/inscrever', async (req, res) => {
   if (!TOKEN) return res.status(503).json({ error: 'pagamento_nao_configurado' });
   if (esgotado()) return res.status(409).json({ error: 'esgotado', detalhe: 'As vagas acabaram.' });
   const d = lerInscricao(req.body);
   if (!d) return res.status(400).json({ error: 'dados_invalidos' });
+  const cup = cupomDe(req.body.cupom);
+  if (cup === false) return res.status(400).json({ error: 'cupom_invalido' });
   const id = crypto.randomUUID();
-  const VALOR = valorAtual(), LOTE = loteAtual()?.numero || null;
+  const VALOR = cup ? cup.valor : valorAtual(), LOTE = loteAtual()?.numero || null;
   const [primeiro, ...resto] = d.nome.split(' ');
   const r = await mp('/v1/payments', {
     method: 'POST',
@@ -129,7 +146,7 @@ app.post('/api/inscrever', async (req, res) => {
   });
   if (!r.ok) { console.error('MP pix erro', r.status, r.body); return res.status(502).json({ error: 'falha_pix', detalhe: r.body.message }); }
   const tx = r.body.point_of_interaction?.transaction_data || {};
-  db[id] = { id, ...d, valor: VALOR, lote: LOTE, metodo: 'pix', mp_id: r.body.id, status: 'pending', criado: new Date().toISOString(), pago: null };
+  db[id] = { id, ...d, valor: VALOR, lote: LOTE, ...(cup ? { cupom: cup.codigo } : {}), metodo: 'pix', mp_id: r.body.id, status: 'pending', criado: new Date().toISOString(), pago: null };
   save();
   res.json({ id, qr_code: tx.qr_code, qr_code_base64: tx.qr_code_base64, expira: tx.expiration_date });
 });
@@ -140,8 +157,10 @@ app.post('/api/cartao', async (req, res) => {
   if (esgotado()) return res.status(409).json({ error: 'esgotado', detalhe: 'As vagas acabaram.' });
   const d = lerInscricao(req.body);
   if (!d) return res.status(400).json({ error: 'dados_invalidos' });
+  const cup = cupomDe(req.body.cupom);
+  if (cup === false) return res.status(400).json({ error: 'cupom_invalido' });
   const id = crypto.randomUUID();
-  const VALOR_CARTAO = valorCartao(valorAtual()), LOTE = loteAtual()?.numero || null;
+  const VALOR_CARTAO = valorCartao(cup ? cup.valor : valorAtual()), LOTE = loteAtual()?.numero || null;
   const [pnome, ...psobre] = d.nome.split(' ');
   const sobrenome = psobre.join(' ') || pnome;
   const ddd = d.whatsapp.slice(0, 2), fone = d.whatsapp.slice(2);
@@ -161,7 +180,7 @@ app.post('/api/cartao', async (req, res) => {
     }),
   });
   if (!r.ok) { console.error('MP pref erro', r.status, r.body); return res.status(502).json({ error: 'falha_cartao' }); }
-  db[id] = { id, ...d, valor: VALOR_CARTAO, lote: LOTE, metodo: 'cartao', mp_id: null, status: 'pending', criado: new Date().toISOString(), pago: null };
+  db[id] = { id, ...d, valor: VALOR_CARTAO, lote: LOTE, ...(cup ? { cupom: cup.codigo } : {}), metodo: 'cartao', mp_id: null, status: 'pending', criado: new Date().toISOString(), pago: null };
   save();
   res.json({ id, init_point: r.body.init_point });
 });
@@ -182,7 +201,7 @@ app.post('/api/pix-do-cartao', async (req, res) => {
   }
   if (rec.metodo === 'pix' && rec.pixQr && rec.status === 'pending') return res.json({ id: rec.id, ...rec.pixQr });
   if (esgotado()) return res.status(409).json({ error: 'esgotado', detalhe: 'As vagas acabaram.' });
-  const VALOR = (LOTES.find(l => l.numero === rec.lote) || {}).valor || valorAtual();
+  const VALOR = (rec.cupom && CUPONS[rec.cupom]) || (LOTES.find(l => l.numero === rec.lote) || {}).valor || valorAtual();
   const [primeiro, ...resto] = rec.nome.split(' ');
   const r = await mp('/v1/payments', {
     method: 'POST',
@@ -658,9 +677,9 @@ app.get('/api/admin', (req, res) => {
     return res.send('\ufeff' + rs.map(r => r.map(c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(';')).join('\n'));
   }
   let nc = 0;
-  const rows = [['#', 'nome', 'whatsapp', 'cpf', 'email', 'nivel', 'status', 'metodo', 'valor', 'inscrito', 'pago', 'grupo', 'mensagem', 'presente', 'certificado', 'patrocinadores', 'cartao recusado'],
+  const rows = [['#', 'nome', 'whatsapp', 'cpf', 'email', 'nivel', 'status', 'metodo', 'valor', 'inscrito', 'pago', 'grupo', 'mensagem', 'presente', 'certificado', 'patrocinadores', 'cartao recusado', 'cupom'],
     ...list.map(r => [r.status === 'approved' ? ++nc : '', r.nome, r.whatsapp, r.cpf || '', r.email, NIVEL_TXT[r.nivel] || '', r.status, r.metodo, r.valor, r.criado, r.pago || '',
-      r.pos?.grupo || '', r.pos?.texto || '', r.presente ? 'sim' : '', r.cert?.status || '', r.patrocinadores ? 'autorizou' : '', (r.recusas || []).map(x => x.motivo).join(' | ')])];
+      r.pos?.grupo || '', r.pos?.texto || '', r.presente ? 'sim' : '', r.cert?.status || '', r.patrocinadores ? 'autorizou' : '', (r.recusas || []).map(x => x.motivo).join(' | '), r.cupom || ''])];
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename=inscritos-corrida-dzimba.csv');
   res.send('﻿' + rows.map(r => r.map(c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(';')).join('\n'));

@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,500&family=Big+Shoulders+Display:wght@600;800;900&family=Cormorant+Garamond:ital,wght@1,600&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=20">
+  <link rel="stylesheet" href="css/style.css?v=21">
   <script>
     document.documentElement.classList.add('anima');   // sempre animado (pedido do dono), mesmo com "reduzir movimento"
   </script>
@@ -315,7 +315,7 @@
         <li><b>2º lote</b><span>valor maior</span></li>
         <li><b>3º lote</b><span>valor maior</span></li>
       </ol>
-      <p class="lotes__aviso" id="lotes-aviso">São 3 lotes de 30 vagas. Quando as vagas de um lote acabam, entra o próximo, e <b>a cada lote o valor aumenta</b>.</p>
+      <p class="lotes__aviso" id="lotes-aviso">São 3 lotes. Quando um lote fecha, entra o próximo, e <b>a cada lote o valor aumenta</b>.</p>
     </div>
     <div class="ingresso__corte" aria-hidden="true"></div>
     <div class="ingresso__inclui">
@@ -339,7 +339,7 @@
     <details><summary>Preciso já correr para fazer o curso?</summary><p>Não. O curso vai do iniciante ao avançado: serve para quem quer começar e para quem já corre e quer treinar melhor.</p></details>
     <details><summary>Onde é o credenciamento?</summary><p>Na Academia D'Zimba (Av. Renato Ramos da Silva, 3724, Vila Nova), no sábado 12/12, das 7h30 às 11h. O curso começa às 14h30 no Auditório do Praia Hotel.</p></details>
     <details><summary>Como recebo o certificado?</summary><p>No seu WhatsApp, em PDF, depois do curso, para quem fez o credenciamento. O nome sai igual ao que você escreveu na inscrição.</p></details>
-    <details><summary>Como funcionam os lotes?</summary><p>A inscrição é vendida em 3 lotes de 30 vagas. Quando as 30 vagas de um lote são preenchidas, abre o lote seguinte, com valor maior. Quanto antes você garante a vaga, menos paga.</p></details>
+    <details><summary>Como funcionam os lotes?</summary><p>A inscrição é vendida em 3 lotes. Quando um lote fecha, abre o seguinte, com valor maior. Quanto antes você garante a vaga, menos paga.</p></details>
     <details><summary>Quais as formas de pagamento?</summary><p>PIX, aprovado na hora, ou cartão de crédito pelo Mercado Pago. No cartão, a taxa da operadora é somada ao valor.</p></details>
     <details><summary>Minha empresa pode patrocinar?</summary><p>Pode. Fale com o Patrick no <a href="https://wa.me/554896001619?text=Ol%C3%A1%2C%20gostaria%20de%20mais%20informa%C3%A7%C3%B5es%20sobre%20como%20patrocinar%20o%20evento!" target="_blank" rel="noopener">WhatsApp (48) 9600-1619</a> e ele explica como funciona.</p></details>
     <details><summary>Paguei. E agora?</summary><p>Você recebe uma mensagem no WhatsApp com a confirmação e o grupo dos inscritos. É por lá que vão todos os avisos do curso.</p></details>
@@ -406,6 +406,14 @@
           <label><input type="radio" name="nivel" value="avancado"><span>Avançado</span></label>
         </fieldset>
         <label class="consente"><input type="checkbox" name="patrocinadores"><i aria-hidden="true"></i><span>Autorizo a Academia D'Zimba a compartilhar meu nome, WhatsApp e e-mail com os patrocinadores do curso, para contato comercial. <small>Opcional: não muda nada na sua inscrição.</small></span></label>
+        <div class="cupom">
+          <button class="cupom__abre" type="button" data-cupom-abre>Tem cupom de desconto?</button>
+          <div class="cupom__linha" hidden>
+            <input name="cupom" placeholder="Código do cupom" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código do cupom">
+            <button class="cupom__aplica" type="button" data-cupom-aplica>Aplicar</button>
+          </div>
+          <p class="cupom__ok" hidden></p>
+        </div>
         <button class="btn btn--lime btn--bloco" type="submit" data-pix><span>Pagar com PIX <small class="pay__preco" id="preco-pix"></small></span></button>
         <button class="btn btn--linha btn--bloco" type="button" data-cartao><span>Pagar com cartão <small class="pay__preco" id="preco-cartao"></small></span></button>
         <button class="btn btn--lime btn--bloco" type="button" data-zap hidden><span>Enviar inscrição pelo WhatsApp <small class="pay__preco" id="preco-zap"></small></span></button>
@@ -439,6 +447,6 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" defer></script>
-<script src="js/main.js?v=20" defer></script>
+<script src="js/main.js?v=21" defer></script>
 </body>
 </html>
