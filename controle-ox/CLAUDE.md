@@ -28,6 +28,11 @@ OBS e REAPER fora da inicialização (atalhos em `C:\OXShow\desativados`) e fech
 ## Vigia do Lumikit (29/11/2026)
 O Lumikit abre pela pasta Inicializar; em 29/11 o Windows travou na entrada (PerUserSetup 04:30→09:01) e a luz do dia das 07:30 não acendeu. `laco_lumikit` no `oxshow.py`: das 04:45 às 23:50, passados 10 min do boot, se o `LumikitSHOW.exe` não estiver rodando, abre; se a luz do dia da agenda dele já passou (seg-sex 04:40, sáb-dom 07:30), chama `luz_restaurar()`. Fica no Registro. `lumikit.vigia=false` desliga. Backup do anterior: `C:\OXShow\bak\oxshow.py-antes-vigia-lumikit-20261129`.
 
+## Travada de 03/12/2026 e autovigia
+- 03/12 06h57 → 08h28: OX Show travado (telão parado na mesma imagem, painel /show sem acesso). Causa: a tarefa agendada abre o pythonw em prioridade ABAIXO do normal e o render dos cortes da Bora Contá (`C:\render`, fila.py + Remotion + ffmpeg) rodava em prioridade normal no mesmo PC; o OX Show ficou sem vez (até `tasklist` estourava 15 s) e o servidor :8710 parou de responder.
+- Correção: `prioridade_alta()` põe o OX Show ACIMA do normal ao abrir; `fila.py` do render baixa a própria prioridade (filhos herdam); `laco_autovigia` testa `GET /` a cada 30 s e, com 6 falhas seguidas (~3 min, fora de 20:57–21:03), grava `oxshow-travou-*.txt` (pilha de todas as threads) e reabre o OX Show direto pelo `pythonw.exe` do `sys.base_prefix` (o atalho `Python\bin\pythonw.exe` já ficou parado na abertura). `autovigia=false` no config desliga.
+- Backup: `C:\OXShow\bak\oxshow.py-antes-autovigia-20261203`.
+
 ## Template do telão (27/11/2026)
 - O LED é 2816x960; o PC manda 1920x1080 e a NovaStar estica. O `#palco` do `telao.html` é desenhado em 2816x960 e comprimido com `scale(innerWidth/2816, innerHeight/960)`; no LED volta à proporção certa (a prévia do painel já mostra no formato do LED). Vídeo da moldura: 2072x792 com `object-fit:fill`.
 - Coluna: logo, relógio (Archivo 900, dois-pontos em quadrados vermelhos), data, clima Open-Meteo (ícone pelo `weather_code`, mín/máx/chuva), "Anuncie aqui" revezando com os banners (`anuncio_titulo`/`anuncio_texto` no `telao_template`, opcionais).

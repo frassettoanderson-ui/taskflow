@@ -1650,9 +1650,75 @@ LUMIKIT_EXE = r"C:\Program Files\Lumikit\LumikitSHOW.exe"
 
 
 def lumikit_rodando():
-    r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq LumikitSHOW.exe", "/NH"], capture_output=True, text=True,
-                       timeout=15, creationflags=0x08000000)
+    try:
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq LumikitSHOW.exe", "/NH"], capture_output=True, text=True,
+                           timeout=30, creationflags=0x08000000)
+    except subprocess.TimeoutExpired:
+        return True  # PC ocupado: na dúvida não abre outro Lumikit (tenta de novo no próximo minuto)
     return "lumikitshow.exe" in (r.stdout or "").lower()
+
+
+def prioridade_alta():
+    """A tarefa agendada do Windows abre o OX Show em prioridade ABAIXO do normal. Em 02-03/12/2026 o render dos
+    cortes (prioridade normal) ocupou o PC, o OX Show ficou sem vez e travou (telão parado, painel sem acesso).
+    Daqui: o próprio OX Show sobe para ACIMA do normal ao abrir."""
+    try:
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        if k.SetPriorityClass(k.GetCurrentProcess(), 0x00008000):  # ABOVE_NORMAL_PRIORITY_CLASS
+            log.info("OX Show em prioridade acima do normal")
+        else:
+            log.warning("não deu para subir a prioridade do OX Show (erro %s)", ctypes.get_last_error())
+    except Exception:
+        log.exception("prioridade do OX Show")
+
+
+def laco_autovigia():
+    """Se o próprio servidor (:8710) parar de responder por ~3 min, grava onde cada parte do programa estava
+    (oxshow-travou-*.txt) e reabre o OX Show. Não age na janela do show das 21h."""
+    import faulthandler
+    porta = int(CFG.get("porta_painel", 8710))
+    time.sleep(180)
+    falhas = 0
+    while True:
+        time.sleep(30)
+        if not CFG.get("autovigia", True):
+            continue
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{porta}/", timeout=20) as r:
+                r.read(64)
+            falhas = 0
+            continue
+        except Exception as e:
+            falhas += 1
+            log.warning("autovigia: o OX Show não respondeu (%s/6): %s", falhas, e)
+        if falhas < 6 or em_janela_21h():
+            continue
+        try:
+            nome = os.path.join(PASTA, "oxshow-travou-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ".txt")
+            with open(nome, "w", encoding="utf-8") as f:
+                faulthandler.dump_traceback(file=f, all_threads=True)
+        except Exception:
+            pass
+        log.error("autovigia: OX Show travado há ~3 min, reabrindo")
+        try:
+            registrar("sistema", "OX Show travou e foi reiniciado sozinho", ["servidor sem resposta por ~3 min"])
+        except Exception:
+            pass
+        # abre direto o Python de verdade (o atalho Python\bin\pythonw.exe já ficou parado na abertura em 03/12)
+        exe = os.path.join(sys.base_prefix, "pythonw.exe")
+        alvo = f'"{exe}" "{os.path.abspath(__file__)}"' if os.path.exists(exe) else 'schtasks /run /tn "OX Show"'
+        cmd = f'ping -n 7 127.0.0.1 >nul & start "" {alvo}'  # timeout.exe não roda sem console
+        for flags in (0x01000000 | 0x00000008 | 0x00000200, 0x00000008 | 0x00000200):  # fora do job da tarefa, se der
+            try:
+                # linha pronta: em lista o Python troca as aspas por \" e o cmd não entende
+                subprocess.Popen(f'cmd /s /c "{cmd}"', creationflags=flags, close_fds=True)
+                break
+            except OSError:
+                continue
+        logging.shutdown()
+        os._exit(3)
 
 
 def laco_lumikit():
@@ -2874,9 +2940,11 @@ def atender_nuvem(url, cab, p):
 def main():
     for sub in ("videos", "imagens", "musicas", os.path.join("template", "banners"), os.path.join("template", "parceiros")):
         os.makedirs(os.path.join(MIDIA, sub), exist_ok=True)
+    prioridade_alta()
     porta = int(CFG.get("porta_painel", 8710))
     srv = ThreadingHTTPServer(("0.0.0.0", porta), Handler)
     srv.daemon_threads = True
+    threading.Thread(target=laco_autovigia, daemon=True).start()
     threading.Thread(target=laco_agenda, daemon=True).start()
     threading.Thread(target=laco_insercoes, daemon=True).start()
     threading.Thread(target=laco_vigia, daemon=True).start()
