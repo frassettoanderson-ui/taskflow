@@ -32,9 +32,20 @@ const VAGAS = LOTES.reduce((s, l) => s + l.vagas, 0);
 // A capacidade total (soma das vagas dos lotes) continua valendo.
 const LOTE_ABERTO = Number(process.env.LOTE_ABERTO || 0);
 // CUPONS="codigo:valor,...": com o cupom o PIX sai pelo valor dele e o cartão pelo valor + taxa (como sem cupom). Vale em qualquer lote.
-const CUPONS = Object.fromEntries(String(process.env.CUPONS || 'franrunners:59.90').split(',').map(s => s.trim().split(':'))
-  .filter(([c, v]) => c && Number(v) > 0).map(([c, v]) => [c.trim().toLowerCase(), Number(v)]));
-const cupomDe = c => { const k = String(c || '').trim().toLowerCase(); return !k ? null : CUPONS[k] ? { codigo: k, valor: CUPONS[k] } : false; };
+// "codigo:valor:limite" limita o cupom a N inscrições (pedido 07/12: m10run = 15 vagas). Contam as pagas e as
+// pendentes dos últimos 30 min (para não passar do limite com várias pessoas gerando o PIX ao mesmo tempo).
+const CUPONS = {}, CUPOM_LIMITE = {};
+for (const s of String(process.env.CUPONS || 'franrunners:59.90').split(',')) {
+  const [c, v, lim] = s.trim().split(':'), k = String(c || '').trim().toLowerCase();
+  if (!k || !(Number(v) > 0)) continue;
+  CUPONS[k] = Number(v);
+  if (Number(lim) > 0) CUPOM_LIMITE[k] = Number(lim);
+}
+const usosCupom = k => Object.values(db).filter(r => r.cupom === k && !r.oculto &&
+  (r.status === 'approved' || (r.status === 'pending' && Date.now() - Date.parse(r.criado) < 30 * 60e3))).length;
+const cupomEsgotado = k => CUPOM_LIMITE[k] != null && usosCupom(k) >= CUPOM_LIMITE[k];
+// null = sem cupom · false = não existe · 'esgotado' = acabaram as vagas do cupom
+const cupomDe = c => { const k = String(c || '').trim().toLowerCase(); return !k ? null : !CUPONS[k] ? false : cupomEsgotado(k) ? 'esgotado' : { codigo: k, valor: CUPONS[k] }; };
 const PORT = Number(process.env.PORT || '8404');
 const SEGREDO = process.env.SEGREDO || ADMIN_KEY || 'dzimba';        // assina os links públicos dos certificados
 const CERT_AUTO_EM = process.env.CERT_AUTO_EM || '2026-12-12T19:30:00-03:00'; // envio automático dos certificados
@@ -117,6 +128,7 @@ app.get('/api/config', (_req, res) => {
 // confere o cupom digitado no checkout
 app.get('/api/cupom/:codigo', (req, res) => {
   const c = cupomDe(req.params.codigo);
+  if (c === 'esgotado') return res.status(409).json({ error: 'cupom_esgotado' });
   if (!c) return res.status(404).json({ error: 'cupom_invalido' });
   res.json({ codigo: c.codigo, valor: c.valor, valorCartao: valorCartao(c.valor) });
 });
@@ -129,6 +141,7 @@ app.post('/api/inscrever', async (req, res) => {
   if (!d) return res.status(400).json({ error: 'dados_invalidos' });
   const cup = cupomDe(req.body.cupom);
   if (cup === false) return res.status(400).json({ error: 'cupom_invalido' });
+  if (cup === 'esgotado') return res.status(409).json({ error: 'cupom_esgotado' });
   const id = crypto.randomUUID();
   const VALOR = cup ? cup.valor : valorAtual(), LOTE = loteAtual()?.numero || null;
   const [primeiro, ...resto] = d.nome.split(' ');
@@ -159,6 +172,7 @@ app.post('/api/cartao', async (req, res) => {
   if (!d) return res.status(400).json({ error: 'dados_invalidos' });
   const cup = cupomDe(req.body.cupom);
   if (cup === false) return res.status(400).json({ error: 'cupom_invalido' });
+  if (cup === 'esgotado') return res.status(409).json({ error: 'cupom_esgotado' });
   const id = crypto.randomUUID();
   const VALOR_CARTAO = valorCartao(cup ? cup.valor : valorAtual()), LOTE = loteAtual()?.numero || null;
   const [pnome, ...psobre] = d.nome.split(' ');

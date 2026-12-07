@@ -351,7 +351,8 @@
     erro.hidden = true; form.cupom.classList.remove('invalido');
     var c = form.cupom.value.trim();
     if (!c) { cupom = null; cupomOk.hidden = true; aplicarConfig(); return; }
-    fetch(API + 'cupom/' + encodeURIComponent(c)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    fetch(API + 'cupom/' + encodeURIComponent(c)).then(function (r) { return r.status === 409 ? { esgotado: true } : r.ok ? r.json() : null; }).then(function (j) {
+      if (j && j.esgotado) { cupom = null; cupomOk.hidden = true; aplicarConfig(); form.cupom.classList.add('invalido'); mostraErro('As vagas desse cupom acabaram.'); return; }
       if (!j) { cupom = null; cupomOk.hidden = true; aplicarConfig(); form.cupom.classList.add('invalido'); mostraErro('Cupom não encontrado. Confira o código.'); return; }
       cupom = j; aplicarConfig();
       cupomOk.textContent = 'Cupom ' + j.codigo.toUpperCase() + ' aplicado: R$ ' + brl(j.valor) + ' no PIX';
@@ -379,6 +380,7 @@
   }
   function falhou(j) {
     if (j && j.error === 'esgotado') return 'As vagas acabaram.';
+    if (j && j.error === 'cupom_esgotado') return 'As vagas desse cupom acabaram. Apague o cupom para pagar o valor normal.';
     if (j && j.error === 'cupom_invalido') return 'Esse cupom não vale. Confira o código ou apague para pagar o valor normal.';
     if (j && j.error === 'dados_invalidos') return 'Confira os dados (nome completo, WhatsApp, CPF e e-mail) e tente de novo.';
     return 'Não deu para gerar o pagamento agora. Tente de novo em instantes.';
