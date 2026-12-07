@@ -1,105 +1,51 @@
 <!DOCTYPE html>
-<!-- Backdrop 2,20 x 2,20 m do Curso de Corrida (12/12/2026). 1px aqui = 1 mm na lona.
+<!-- Backdrop 2,20 x 2,20 m do Curso de Corrida (12/12/2026), estilo xadrez com as logos repetindo (referência do usuário 07/12).
+     A 1ª versão (painel com título + parede de patrocinadores) está em backdrop-v1-painel.html.
+     1px aqui = 1 mm na lona. Grade 7 colunas x 10 linhas (cada quadro 314 x 220 mm):
+     brancos = patrocinadores (cada um 2 vezes) + 1 D'Zimba no meio · pretos = logo D'Zimba · verde-limão = nome e data do curso.
      Gerar: bash _dev/backdrop/gerar.sh (JPG 100 dpi + PDF em tamanho real). -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Barlow:wght@500;700&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@900&display=block" rel="stylesheet">
 <style>
-  :root { --preto: #0a0c09; --grafite: #121510; --lime: #b4e31e; --texto: #f1f4ea; --suave: #a0a894; --papel: #f6f6f1; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 2200px; height: 2200px; }
-  body { background: var(--preto); color: var(--texto); font-family: 'Barlow', sans-serif; overflow: hidden; position: relative; }
-
-  /* fundo: grafite com a "passarela" verde do piso da academia correndo na diagonal */
-  .fundo { position: absolute; inset: 0;
-    background:
-      radial-gradient(1400px 900px at 50% 0%, rgba(180,227,30,.10), transparent 70%),
-      repeating-linear-gradient(-58deg, transparent 0 46px, rgba(255,255,255,.018) 46px 48px),
-      linear-gradient(180deg, #121510 0%, #0a0c09 60%); }
-  .pista { position: absolute; left: -200px; top: 1560px; width: 2700px; height: 26px; background: var(--lime); transform: rotate(-12deg); opacity: .9; }
-  .pista.b { top: 1610px; height: 8px; opacity: .45; }
-
-  /* topo */
-  .topo { position: absolute; left: 110px; right: 110px; top: 90px; height: 580px; display: flex; align-items: center; gap: 80px; }
-  .topo img { height: 500px; width: auto; flex: none; filter: drop-shadow(0 18px 30px rgba(0,0,0,.55)); }
-  .titulo { flex: 1; min-width: 0; }
-  .titulo .chap { font: 700 46px/1 'Barlow', sans-serif; letter-spacing: .32em; text-transform: uppercase; color: var(--lime); margin-bottom: 26px; }
-  .titulo h1 { font: 900 168px/.9 'Big Shoulders Display', sans-serif; text-transform: uppercase; letter-spacing: .005em; white-space: nowrap; }
-  .titulo h1 em { font-style: normal; color: var(--lime); }
-  .titulo .data { display: flex; align-items: center; gap: 34px; margin-top: 40px; font: 900 92px/1 'Big Shoulders Display', sans-serif; letter-spacing: .04em; }
-  .titulo .data span { font: 500 44px/1.15 'Barlow', sans-serif; letter-spacing: .02em; color: var(--suave); border-left: 6px solid var(--lime); padding-left: 30px; }
-
-  /* rótulo da parede */
-  .rotulo { position: absolute; left: 110px; right: 110px; top: 735px; display: flex; align-items: center; gap: 40px;
-    font: 900 58px/1 'Big Shoulders Display', sans-serif; letter-spacing: .3em; text-transform: uppercase; color: var(--lime); }
-  .rotulo::before, .rotulo::after { content: ''; flex: 1; height: 4px; background: linear-gradient(90deg, transparent, rgba(180,227,30,.7)); }
-  .rotulo::after { background: linear-gradient(270deg, transparent, rgba(180,227,30,.7)); }
-
-  /* parede de patrocinadores (fileiras 4/5/4/4 desencontradas, como step-and-repeat) */
-  .parede { position: absolute; left: 110px; right: 110px; top: 850px; bottom: 120px; display: flex; flex-direction: column; justify-content: space-between; }
-  .fila { display: flex; justify-content: center; gap: 34px; }
-  .marca { width: 368px; height: 268px; background: var(--papel); border-radius: 22px; display: grid; place-items: center; padding: 30px 26px;
-    box-shadow: 0 14px 30px rgba(0,0,0,.45), inset 0 -8px 0 rgba(180,227,30,.85); }
-  .marca img { max-width: 100%; max-height: 172px; object-fit: contain; }
-  .marca.alta img { max-height: 196px; }
-
-  .rodape { position: absolute; left: 110px; right: 110px; bottom: 40px; display: flex; justify-content: center;
-    font: 700 34px/1 'Barlow', sans-serif; letter-spacing: .28em; text-transform: uppercase; color: var(--suave); }
-  .rodape b { color: var(--lime); font-weight: 700; margin-left: .4em; }
+  html, body { width: 2200px; height: 2200px; overflow: hidden; }
+  body { display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(10, 1fr); background: #fff; }
+  .q { display: grid; place-items: center; overflow: hidden; min-width: 0; min-height: 0; }
+  .branco { background: #fff; padding: 30px 34px; }
+  .branco img { max-width: 100%; max-height: 132px; object-fit: contain; }
+  .branco img.alta { max-height: 162px; }
+  .preto { background: #0a0c09; }
+  .preto img, .branco img.dz { height: 170px; max-height: none; width: auto; }
+  .lime { background: #b4e31e; color: #0a0c09; text-align: center; font-family: 'Big Shoulders Display', sans-serif; font-weight: 900; text-transform: uppercase; }
+  .lime i { display: block; font-style: normal; font-size: 28px; letter-spacing: .3em; margin-bottom: 6px; }
+  .lime b { display: block; font-size: 64px; line-height: .88; letter-spacing: .02em; white-space: nowrap; }
+  .lime span { display: block; margin-top: 10px; font-size: 30px; letter-spacing: .22em; }
 </style>
 </head>
 <body>
-  <div class="fundo"></div>
-  <div class="pista"></div><div class="pista b"></div>
-
-  <header class="topo">
-    <img src="../../corrida/img/logo.png" alt="Academia D'Zimba">
-    <div class="titulo">
-      <p class="chap">Academia D'Zimba apresenta</p>
-      <h1>Curso Treinamento<br>de <em>Corrida de Rua</em></h1>
-      <p class="data">12.12.2026 <span>Do iniciante ao avançado<br>Imbituba/SC</span></p>
-    </div>
-  </header>
-
-  <div class="rotulo">Patrocínio</div>
-
-  <main class="parede">
-    <div class="fila">
-      <div class="marca"><img src="../../corrida/img/patrocinadores/melo-logistica.svg"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/axiis-bank.svg"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/cref3-sc.png"></div>
-      <div class="marca alta"><img src="../../corrida/img/patrocinadores/souza.png"></div>
-    </div>
-    <div class="fila">
-      <div class="marca"><img src="../../corrida/img/patrocinadores/sulgesso.png"></div>
-      <div class="marca alta"><img src="../../corrida/img/patrocinadores/radio-89.png"></div>
-      <div class="marca alta"><img src="../../corrida/img/patrocinadores/whey-no-palito.png"></div>
-      <div class="marca alta"><img src="../../corrida/img/patrocinadores/fisionow.png"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/sao-luiz.png"></div>
-    </div>
-    <div class="fila">
-      <div class="marca"><img src="../../corrida/img/patrocinadores/pmed.png"></div>
-      <div class="marca alta"><img src="../../corrida/img/patrocinadores/lz-moda-fitness.png"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/eliani.png"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/easy-coach.png"></div>
-    </div>
-    <div class="fila">
-      <div class="marca"><img src="../../corrida/img/patrocinadores/perpetuo-socorro.png"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/m10-runners.png"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/mic-filmes.png"></div>
-      <div class="marca"><img src="../../corrida/img/patrocinadores/despertar.png"></div>
-    </div>
-  </main>
-
-  <footer class="rodape">academiadzimba.com.br <b>·</b><b>@academiadzimba</b></footer>
 <script>
-  // o título ocupa a largura toda da coluna, nas duas linhas
-  document.fonts.ready.then(function () {
-    var h = document.querySelector('.titulo h1'), col = h.parentNode.clientWidth, t = 240;
-    h.style.fontSize = t + 'px';
-    while (h.scrollWidth > col && t > 60) { t -= 2; h.style.fontSize = t + 'px'; }
-  });
+  var P = '../../corrida/img/patrocinadores/', DZ = '../../corrida/img/logo.png';
+  // ordem do site; 1 = logo mais vertical/redonda
+  var S = [['melo-logistica.svg'], ['axiis-bank.svg'], ['cref3-sc.png'], ['souza.png', 1], ['sulgesso.png'], ['radio-89.png', 1],
+           ['whey-no-palito.png', 1], ['fisionow.png', 1], ['sao-luiz.png'], ['pmed.png'], ['lz-moda-fitness.png', 1], ['eliani.png'],
+           ['easy-coach.png'], ['perpetuo-socorro.png'], ['m10-runners.png'], ['mic-filmes.png'], ['despertar.png']];
+  // 35 quadros brancos: os 17, a D'Zimba no meio e os 17 de novo começando do meio da lista (o repetido fica longe)
+  var brancos = S.concat([['dz']], S.slice(8), S.slice(0, 8));
+  var html = '', ib = 0, ic = 0;
+  for (var r = 0; r < 10; r++) for (var c = 0; c < 7; c++) {
+    if ((r + c) % 2 === 0) {
+      var s = brancos[ib++];
+      html += s[0] === 'dz' ? '<div class="q branco"><img class="dz" src="' + DZ + '"></div>'
+        : '<div class="q branco"><img' + (s[1] ? ' class="alta"' : '') + ' src="' + P + s[0] + '"></div>';
+    } else if ((r - c + 40) % 4 === 1) {   // coloridos em diagonais alternadas: preto e verde
+      html += '<div class="q preto"><img src="' + DZ + '"></div>';
+    } else {
+      html += '<div class="q lime"><div><i>Curso de</i><b>Corrida<br>de Rua</b><span>12.12.2026</span></div></div>';
+    }
+  }
+  document.body.innerHTML = html;
 </script>
 </body>
 </html>
