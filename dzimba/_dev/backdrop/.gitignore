@@ -1,0 +1,4 @@
+# arquivos gerados (grandes): refazer com bash gerar.sh
+*.jpg
+*.pdf
+*.png
