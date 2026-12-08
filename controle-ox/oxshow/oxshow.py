@@ -1695,10 +1695,65 @@ def laco_youtube():
             log.info("laço do YouTube: %s", e)
 
 
+TELAO_TITULOS = ("OX Show - Telão", "Sorteio OX")
+
+
+def telao_na_frente():
+    """08/12/2026: alguém mexeu na configuração de tela e abriu janelas (mesa de som, Configurações) no monitor
+    do LED; o telão ficou atrás ou fora do lugar. Daqui: a janela do telão fica sempre por cima de tudo e
+    cobrindo o monitor do telão inteiro. Só mexe quando está fora disso (sem piscar)."""
+    if os.name != "nt" or not CFG["telao"].get("sempre_na_frente", True):
+        return
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    p = TELAO_PROC["p"]
+    pid_telao = p.pid if p and p.poll() is None else None
+    achadas = []
+    PROC = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(h, _lp):
+        if not user32.IsWindowVisible(h):
+            return 1
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        n = user32.GetWindowTextLengthW(h)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(h, buf, n + 1)
+        if buf.value.startswith(TELAO_TITULOS) or (pid_telao and pid.value == pid_telao and buf.value):
+            achadas.append(h)
+        return 1
+
+    user32.EnumWindows(PROC(cb), 0)
+    if not achadas:
+        return
+    m = monitor_do_telao()
+    if not m:
+        return
+    h = achadas[0]
+    r = wintypes.RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    # o Edge em tela cheia às vezes fica 1 px menor: folga de alguns pixels para não ficar ajustando sem parar
+    no_lugar = all(abs(a - b) <= 8 for a, b in zip((r.left, r.top, r.right - r.left, r.bottom - r.top),
+                                                    (m["x"], m["y"], m["w"], m["h"])))
+    por_cima = bool(user32.GetWindowLongW(h, -20) & 0x8)  # WS_EX_TOPMOST
+    if no_lugar and por_cima:
+        return
+    if user32.IsIconic(h):
+        user32.ShowWindow(h, 9)  # SW_RESTORE
+    # HWND_TOPMOST; SWP_NOACTIVATE | SWP_SHOWWINDOW: não rouba o foco de quem está usando o PC
+    user32.SetWindowPos(h, wintypes.HWND(-1), m["x"], m["y"], m["w"], m["h"], 0x0010 | 0x0040)
+    log.info("telão trazido para a frente no monitor %s (estava %s,%s %sx%s%s)", m, r.left, r.top,
+             r.right - r.left, r.bottom - r.top, "" if por_cima else ", atrás de outra janela")
+
+
 def laco_vigia():
     """Se o telão sumir (navegador fechado/travado), abre de novo."""
     while True:
         time.sleep(5)
+        try:
+            telao_na_frente()
+        except Exception:
+            log.exception("telão na frente")
         try:
             if not CFG["telao"].get("abrir_automatico") or em_janela_21h():
                 continue
