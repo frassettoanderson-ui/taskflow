@@ -166,6 +166,9 @@
   /* lista de vídeos */
   .vid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
   .vid .ctl{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+  /* título longo (YouTube): descrição em cima, opções embaixo ocupando a largura toda */
+  .vid.longo{grid-template-columns:1fr;gap:10px}
+  .vid.longo .ctl{justify-content:flex-start}
   .vid .ctl select{width:auto;min-height:40px;padding:6px 10px}
   .vid .ctl input[type=number]{width:74px;min-height:40px;padding:6px 8px;text-align:center}
   .vid .ctl .x{font-size:13px;color:var(--tinta-2)}
@@ -1608,7 +1611,7 @@ function renderVideos(){
     const cheia = opcoes(el("select", {"aria-label": "Tamanho no telão", on: {change: e => salvarVideo(v.arquivo, {cheia: e.target.value === "1"})}}), [["0", "Na moldura"], ["1", "Tela cheia"]], c.cheia ? "1" : "0");
     const passar = btn("Passar agora", () => cmd("/api/passo", {tipo: "telao", modo: "video", arquivo: v.arquivo, mudo: !c.som, tela_cheia: !!c.cheia}, "Telão: " + nome), "peq");
     passar.disabled = trava;
-    return el("div", {class: "item vid"},
+    return el("div", {class: "item vid" + (nome.length > 40 ? " longo" : "")},
       el("div", {}, el("div", {class: "t"}, nome, v.youtube ? el("span", {class: "tag"}, "YouTube") : "", c.som && !v.youtube ? el("span", {class: "tag som"}, "com som") : "", c.cheia ? el("span", {class: "tag"}, "tela cheia") : "", c.tipo !== "manual" ? el("span", {class: "tag"}, c.tipo === "loop" ? "loop" : c.vezes + "x por dia") : ""),
         el("div", {class: "d"}, desc)),
       el("div", {class: "ctl"}, tipo, c.tipo === "vezes" ? vezes : null, c.tipo === "vezes" ? el("span", {class: "x"}, "vezes") : null, v.youtube ? null : som, ...trechoCampos, cheia, passar,
