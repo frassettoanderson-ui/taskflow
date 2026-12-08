@@ -254,13 +254,20 @@ const SONS = {
   trava: "mechanical-lock-heavy", aplausos: "celebration-applause-big", sub: "bass-sub-drop-medium", pancada: "impact-heavy-hard",
 };
 const BUF = {};
+const VOLUME_SORTEIO = 1.15;
 function iniciarSom(){
   if (ac){ if (ac.state !== "running") ac.resume().catch(() => {}); return; }
   ac = new (window.AudioContext || window.webkitAudioContext)();
   const comp = ac.createDynamicsCompressor();
   comp.threshold.value = -10; comp.ratio.value = 4;
   mestre = ac.createGain(); mestre.gain.value = mudo ? 0 : .9;
-  mestre.connect(comp); comp.connect(ac.destination);
+  // +15% no som do sorteio (pedido 08/12/2026), depois do compressor; o limitador segura os picos para não estourar
+  const mais = ac.createGain(); mais.gain.value = VOLUME_SORTEIO;
+  const limite = ac.createDynamicsCompressor();
+  limite.threshold.value = -1; limite.knee.value = 0; limite.ratio.value = 20; limite.attack.value = .002; limite.release.value = .1;
+  mestre.connect(comp); comp.connect(mais); mais.connect(limite); limite.connect(ac.destination);
+  // a contagem (vídeo com som) passa pelo mesmo ganho
+  try { const vc = $("vContagem"), fonte = ac.createMediaElementSource(vc), gv = ac.createGain(); gv.gain.value = VOLUME_SORTEIO; fonte.connect(gv); gv.connect(limite); } catch (e) { console.warn("som da contagem:", e); }
   for (const [k, arq] of Object.entries(SONS)){
     fetch(`/midia/sorteio/sons/${arq}.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b)).then((d) => { BUF[k] = d; }).catch(() => {});
   }
