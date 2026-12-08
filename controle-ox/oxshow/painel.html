@@ -799,7 +799,7 @@
 
   <section>
     <h2>Vídeos</h2>
-    <div class="sub">Em loop: entra no rodízio da tela padrão. X vezes por dia: passa espalhado no horário da academia. Com som: a música baixa enquanto ele passa.</div>
+    <div class="sub">Em loop: entra no rodízio da tela padrão. X vezes por dia: passa espalhado no horário da academia. Com som: a música baixa enquanto ele passa. Tela cheia: o vídeo ocupa o LED inteiro, sem a moldura.</div>
     <div class="lista" id="tlVideos"></div>
   </section>
 
@@ -1566,12 +1566,13 @@ function renderVideos(){
     const tipo = opcoes(el("select", {"aria-label": "Tipo do vídeo", on: {change: e => salvarVideo(v.arquivo, {tipo: e.target.value})}}), TIPOS_V, c.tipo);
     const vezes = el("input", {type: "number", min: 1, max: 96, value: c.vezes, "aria-label": "Vezes por dia", on: {change: e => salvarVideo(v.arquivo, {vezes: Math.max(1, Math.min(96, +e.target.value || 1))})}});
     const som = opcoes(el("select", {"aria-label": "Som do vídeo", on: {change: e => salvarVideo(v.arquivo, {som: e.target.value === "1"})}}), [["0", "Sem som"], ["1", "Com som"]], c.som ? "1" : "0");
-    const passar = btn("Passar agora", () => cmd("/api/passo", {tipo: "telao", modo: "video", arquivo: v.arquivo, mudo: !c.som}, "Telão: " + semExt(v.arquivo)), "peq");
+    const cheia = opcoes(el("select", {"aria-label": "Tamanho no telão", on: {change: e => salvarVideo(v.arquivo, {cheia: e.target.value === "1"})}}), [["0", "Na moldura"], ["1", "Tela cheia"]], c.cheia ? "1" : "0");
+    const passar = btn("Passar agora", () => cmd("/api/passo", {tipo: "telao", modo: "video", arquivo: v.arquivo, mudo: !c.som, tela_cheia: !!c.cheia}, "Telão: " + semExt(v.arquivo)), "peq");
     passar.disabled = trava;
     return el("div", {class: "item vid"},
-      el("div", {}, el("div", {class: "t"}, semExt(v.arquivo), c.som ? el("span", {class: "tag som"}, "com som") : "", c.tipo !== "manual" ? el("span", {class: "tag"}, c.tipo === "loop" ? "loop" : c.vezes + "x por dia") : ""),
+      el("div", {}, el("div", {class: "t"}, semExt(v.arquivo), c.som ? el("span", {class: "tag som"}, "com som") : "", c.cheia ? el("span", {class: "tag"}, "tela cheia") : "", c.tipo !== "manual" ? el("span", {class: "tag"}, c.tipo === "loop" ? "loop" : c.vezes + "x por dia") : ""),
         el("div", {class: "d"}, desc)),
-      el("div", {class: "ctl"}, tipo, c.tipo === "vezes" ? vezes : null, c.tipo === "vezes" ? el("span", {class: "x"}, "vezes") : null, som, passar,
+      el("div", {class: "ctl"}, tipo, c.tipo === "vezes" ? vezes : null, c.tipo === "vezes" ? el("span", {class: "x"}, "vezes") : null, som, cheia, passar,
         btn("Apagar", () => apagarVideo(v.arquivo), "peq perigo")));
   }) : [el("div", {class: "vazio"}, "Nenhum vídeo ainda. Envie o primeiro acima.")]));
 }

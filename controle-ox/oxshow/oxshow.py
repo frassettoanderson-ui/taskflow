@@ -117,6 +117,7 @@ class Estado:
                     return {"modo": "preto", "id": t["id"], "padrao": True, "rodizio": True}
                 arq = loops[RODIZIO["i"] % len(loops)]
                 return {"modo": "video", "arquivo": arq, "repetir": len(loops) == 1, "mudo": not video_cfg(arq).get("som"),
+                        "tela_cheia": bool(video_cfg(arq).get("cheia")),
                         "id": t["id"] + RODIZIO["n"], "padrao": True, "rodizio": True}
             p["id"] = t["id"]
             p["padrao"] = True
@@ -2312,7 +2313,8 @@ def laco_insercoes():
             INSERCOES["fila"] = [x for x in INSERCOES["fila"] if time.time() - x[0] < 15 * 60]
             if INSERCOES["fila"] and telao_livre():
                 _t, v, i = INSERCOES["fila"].pop(0)
-                telao_mostrar({"modo": "video", "arquivo": v, "mudo": not video_cfg(v).get("som")})
+                telao_mostrar({"modo": "video", "arquivo": v, "mudo": not video_cfg(v).get("som"),
+                               "tela_cheia": bool(video_cfg(v).get("cheia"))})
                 registrar("telão", os.path.splitext(v)[0], [], f"{i + 1}ª passagem do dia")
         except Exception:
             log.exception("inserções do telão")
@@ -2389,7 +2391,7 @@ def lista_videos():
         c = video_cfg(v)
         horas = [h for h, a, _i in agenda if a == v]
         r.append({"arquivo": v, "tamanho": os.path.getsize(caminho_midia("videos", v)), "tipo": c.get("tipo", "manual"),
-                  "vezes": int(c.get("vezes") or 4), "som": bool(c.get("som")), "horarios": horas,
+                  "vezes": int(c.get("vezes") or 4), "som": bool(c.get("som")), "cheia": bool(c.get("cheia")), "horarios": horas,
                   "proximos": [h for h in horas if h > hm][:4]})
     return r
 
