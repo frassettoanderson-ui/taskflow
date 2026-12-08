@@ -187,12 +187,20 @@ def telao_mostrar(passo):
     elif modo == "site":
         # o sorteio ocupa o LED inteiro (fora da moldura do template)
         novo.update(url=passo["url"], tela_cheia=bool(passo.get("tela_cheia", "/sorteio" in passo["url"])))
+    elif modo == "youtube":
+        # só a imagem: o som do vídeo do YouTube nunca vai para a mesa (pedido 08/12)
+        novo.update(video=ytt_video_id(passo.get("url") or passo.get("video") or ""), mudo=True,
+                    tela_cheia=bool(passo.get("tela_cheia")))
+        novo["url"] = "https://youtu.be/" + novo["video"]
     elif modo not in ("padrao", "preto"):
         raise ValueError(f"Modo de telão desconhecido: {modo}")
     ESTADO.telao = novo
     ESTADO.controle["pausado"] = False  # vídeo novo sempre começa tocando
     ESTADO.publicar()
     atualizar_som_video()
+    if modo == "youtube":
+        # a página do telão faz a transição (~0,6 s até cobrir a tela); a janela do vídeo abre por trás dela
+        threading.Thread(target=abrir_ytt, args=(dict(novo),), daemon=True).start()
     if SORTEIO_MUSICA["volume"] is not None and not sorteio_no_telao():
         threading.Thread(target=sorteio_musica_voltar, daemon=True).start()
 
@@ -1649,6 +1657,315 @@ def fechar_youtube(retomar_vymber=True):
     return {"ok": True}
 
 
+# ---------------------------------------------------------- YOUTUBE NO TELÃO (08/12/2026)
+# Vídeo do YouTube no LED, na moldura ou em tela cheia, pela conta Premium (sem anúncio). A janela do telão é
+# InPrivate (kiosk) e não tem login; por isso o vídeo roda numa janela própria (perfil telao-youtube, cópia do
+# perfil logado do YouTube da música), sem borda e por cima do telão, no lugar exato do vídeo da moldura ou
+# cobrindo o monitor do LED inteiro. Quando o vídeo acaba, a janela fecha e o telão volta à tela padrão.
+YTT = {"p": None, "ws": None, "alvo": None, "trava": threading.Lock(), "n": 0, "filtro": "youtube",
+       "porta": lambda: int((CFG.get("youtube_telao") or {}).get("porta_cdp") or 9336), "id": None, "aberto_em": 0.0}
+YTT_TITULO = "OX Show - YouTube no telão"
+YTT_CSS = """
+html,body{overflow:hidden!important;background:#000!important;margin:0!important}
+#movie_player,.html5-video-player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;
+  z-index:2147483646!important;background:#000!important}
+.html5-video-container{position:absolute!important;inset:0!important;width:100vw!important;height:100vh!important}
+video.html5-main-video,video{position:absolute!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;
+  object-fit:fill!important}
+.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-ce-element,.ytp-pause-overlay,.ytp-watermark,
+.ytp-paid-content-overlay,.ytp-cards-teaser,.iv-branding,.ytp-autonav-endscreen-countdown-overlay,.html5-endscreen,
+.ytp-show-cards-title,.ytp-spinner,.ytp-contextmenu,#masthead-container,ytd-masthead,ytd-popup-container,
+tp-yt-iron-overlay-backdrop,.ytp-autonav-endscreen,.ytp-fullerscreen-edu-button,.ytp-overlays-container,
+.ytp-player-content,.ytp-iv-player-content,.ytp-suggested-action,#chat,#secondary,#below,
+.ytp-caption-window-container{display:none!important}
+"""
+YTT_PREPARAR = """(() => {
+  if (!document.getElementById('oxshow-css')) {
+    const s = document.createElement('style'); s.id = 'oxshow-css'; s.textContent = %s;
+    (document.head || document.documentElement).appendChild(s);
+    dispatchEvent(new Event('resize'));
+  }
+  if (!window.__oxOuvindo) { window.__oxOuvindo = true; document.addEventListener('ended', () => { window.__oxFim = true; }, true); }
+  if (document.title !== 'OX Show - YouTube no telão') document.title = 'OX Show - YouTube no telão';
+  const p = document.getElementById('movie_player'), v = document.querySelector('video');
+  const erro = document.querySelector('.ytp-error');
+  if (erro && erro.offsetParent !== null) return 'erro';
+  if (!v || !p) return 'sem video';
+  const mudo = %s;
+  if (p.mute && p.isMuted && p.isMuted() !== mudo) { if (mudo) p.mute(); else { p.unMute(); p.setVolume && p.setVolume(100); } }
+  v.muted = mudo;
+  if (!mudo && !window.__oxVol && p.setVolume) { window.__oxVol = true; p.setVolume(100); }
+  if (document.querySelector('.ad-showing')) return 'anuncio';
+  if (v.paused && !window.__oxFim) { if (p.playVideo) p.playVideo(); else v.play().catch(() => {}); }
+  return 'ok';
+})()"""
+
+
+def ytt_aberto():
+    try:
+        _cdp_http("/json/version", 1, YTT)
+        return True
+    except Exception:
+        return False
+
+
+def _ytt_js(expr):
+    r = cdp("Runtime.evaluate", {"expression": expr, "returnByValue": True, "awaitPromise": True}, sess=YTT)
+    if r.get("exceptionDetails"):
+        raise RuntimeError("O YouTube do telão não aceitou o comando")
+    return (r.get("result") or {}).get("value")
+
+
+def ytt_video_id(link):
+    url, tem_video = _yt_link(link)
+    q = parse_qs(urlparse(url).query)
+    vid = (q.get("v") or [""])[0]
+    if not tem_video or not vid:
+        raise ValueError("Cole o link de um vídeo do YouTube (não de uma playlist)")
+    return vid
+
+
+def ytt_rect(t):
+    """Onde a janela do YouTube fica: o monitor do LED inteiro (tela cheia) ou o lugar do vídeo da moldura.
+    O palco do template é 2816x960 comprimido no monitor; o vídeo da moldura é o canto de 2072x792."""
+    m = monitor_do_telao()
+    if not m:
+        return None
+    if t.get("tela_cheia") or not template_atual().get("ativo"):
+        return m["x"], m["y"], m["w"], m["h"]
+    return m["x"], m["y"], round(m["w"] * 2072 / 2816), round(m["h"] * 792 / 960)
+
+
+def _janelas_com_titulo(prefixos):
+    """Janelas visíveis cujo título começa com um dos prefixos (na ordem de cima para baixo)."""
+    if os.name != "nt":
+        return []
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    achadas = []
+    PROC = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(h, _lp):
+        if user32.IsWindowVisible(h):
+            n = user32.GetWindowTextLengthW(h)
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(h, buf, n + 1)
+            if buf.value.startswith(prefixos):
+                achadas.append(h)
+        return 1
+
+    user32.EnumWindows(PROC(cb), 0)
+    return achadas
+
+
+def _ytt_janela():
+    """A janela do YouTube: achada pelo título que o OX Show põe na página e guardada (o YouTube troca o título)."""
+    if not YTT["p"]:
+        return None
+    h = YTT.get("hwnd")
+    if h and ctypes.windll.user32.IsWindow(ctypes.c_void_p(h)):
+        return h
+    achadas = _janelas_com_titulo((YTT_TITULO,))
+    YTT["hwnd"] = achadas[0] if achadas else None
+    return YTT["hwnd"]
+
+
+def ytt_posicionar():
+    """Sem borda, no lugar certo e (com o vídeo já rodando) na frente do telão. Só mexe quando precisa."""
+    t = ESTADO.telao
+    if t.get("modo") != "youtube":
+        return
+    h = _ytt_janela()
+    alvo = ytt_rect(t)
+    if not h or not alvo:
+        return
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    x, y, w, ht = alvo
+    # a barra de título do Edge em modo app é desenhada dentro da janela e há bordas invisíveis dos lados e
+    # embaixo: a janela fica maior que o alvo para que só a página caia exatamente no lugar
+    # na tela cheia o próprio Edge fica em tela cheia (abrir_ytt): sem barra nem borda, o Windows não deixa a
+    # janela passar da altura do monitor + 20 px
+    cheia = alvo == ytt_rect({"tela_cheia": True})
+    lado, barra = (0, 0) if cheia else (YTT.get("bordas") or (0, 0))
+    x, y, w, ht = x - lado, y - barra, w + 2 * lado, ht + barra + lado
+    estilo = user32.GetWindowLongW(h, -16)
+    sem_borda = estilo if cheia else estilo & ~(0x00C00000 | 0x00040000)  # sem barra de título nem borda
+    r = wintypes.RECT()
+    user32.GetWindowRect(h, ctypes.byref(r))
+    no_lugar = (r.left, r.top, r.right - r.left, r.bottom - r.top) == (x, y, w, ht)
+    pt = wintypes.POINT(x + w // 2, y + barra + (ht - barra - lado) // 2)
+    user32.WindowFromPoint.restype = wintypes.HWND
+    user32.WindowFromPoint.argtypes = [wintypes.POINT]
+    user32.GetAncestor.restype = wintypes.HWND
+    na_frente = user32.GetAncestor(user32.WindowFromPoint(pt), 2) == h
+    if estilo == sem_borda and no_lugar and na_frente:
+        return
+    if estilo != sem_borda:
+        user32.SetWindowLongW(h, -16, sem_borda)
+    if not (estilo == sem_borda and no_lugar):
+        # SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED: borda e lugar numa chamada, ordem em outra
+        user32.SetWindowPos(h, None, x, y, w, ht, 0x0004 | 0x0010 | 0x0020)
+    if not YTT.get("pronto") or na_frente:
+        return
+    # O Edge em modo app recusa HWND_TOPMOST (testado 08/12). Então, enquanto o YouTube passa, o telão sai da
+    # camada "sempre por cima" e fica logo abaixo da janela do YouTube; a barra de tarefas do Windows (que é
+    # "sempre por cima" e apareceria no LED) fica escondida. fechar_ytt() devolve tudo.
+    teloes = _janelas_com_titulo(TELAO_TITULOS)
+    for ht_tel in teloes:  # HWND_NOTOPMOST; SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+        user32.SetWindowPos(ht_tel, wintypes.HWND(-2), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
+    user32.SetWindowPos(h, wintypes.HWND(0), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010 | 0x0040)  # HWND_TOP
+    for ht_tel in teloes:
+        user32.SetWindowPos(ht_tel, h, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
+    barra_de_tarefas(False)
+
+
+def barra_de_tarefas(mostrar):
+    """Esconde/mostra a barra de tarefas do monitor principal (só se o telão estiver nele)."""
+    if os.name != "nt":
+        return
+    user32 = ctypes.windll.user32
+    user32.FindWindowW.restype = ctypes.c_void_p
+    h = user32.FindWindowW("Shell_TrayWnd", None)
+    if not h:
+        return
+    visivel = bool(user32.IsWindowVisible(ctypes.c_void_p(h)))
+    if mostrar and not visivel:
+        user32.ShowWindow(ctypes.c_void_p(h), 5)  # SW_SHOW
+    elif not mostrar and visivel and (monitor_do_telao() or {}).get("principal"):
+        user32.ShowWindow(ctypes.c_void_p(h), 0)  # SW_HIDE
+
+
+def _ytt_saida():
+    nome = CFG["telao"].get("saida_som", "MBS16CH")
+    if not nome:
+        return "ok"
+    for perm in ("audioCapture", "speakerSelection"):
+        try:
+            cdp("Browser.grantPermissions", {"origin": "https://www.youtube.com", "permissions": [perm]}, sess=YTT)
+        except Exception:
+            pass
+    return _ytt_js("""(async () => {
+  const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind == 'audiooutput'
+    && x.deviceId != 'default' && x.deviceId != 'communications' && x.label.includes(%s));
+  if (!d) return 'sem saída';
+  const m = [...document.querySelectorAll('video, audio')];
+  if (!m.length) return 'sem player';
+  for (const e of m) if (e.sinkId !== d.deviceId) await e.setSinkId(d.deviceId);
+  return 'ok';
+})()""" % json.dumps(nome))
+
+
+def fechar_ytt():
+    _ws_fechar(YTT)
+    p = YTT["p"]
+    if p and p.poll() is None:
+        p.terminate()
+    YTT["p"], YTT["id"], YTT["pronto"], YTT["hwnd"] = None, None, False, None
+    _matar_perfil("telao-youtube")
+    try:
+        barra_de_tarefas(True)
+        telao_na_frente()  # o telão volta a ser "sempre por cima"
+    except Exception:
+        log.exception("YouTube no telão: devolver o telão")
+
+
+def abrir_ytt(t):
+    """Abre a página normal do vídeo (o modo "embed" sem site de origem dá erro 153) e deixa só o player na janela."""
+    fechar_ytt()
+    nav = achar_navegador()
+    if not nav:
+        raise RuntimeError("Não achei o Edge nem o Chrome")
+    vid, mudo = t["video"], bool(t.get("mudo"))
+    x, y, w, h = ytt_rect(t) or (0, 0, 1280, 720)
+    url = f"https://www.youtube.com/watch?v={vid}"
+    args = [nav, f"--app={url}", f"--user-data-dir={os.path.join(BASE, 'telao-youtube')}",
+            f"--remote-debugging-port={YTT['porta']()}", "--remote-debugging-address=127.0.0.1",
+            "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-media-suspend",
+            "--disable-background-timer-throttling", "--disable-features=Translate,TranslateUI,CalculateNativeWinOcclusion",
+            "--disable-session-crashed-bubble", "--noerrdialogs", "--hide-scrollbars",
+            f"--window-size={w},{h}", f"--window-position={x},{y}", "--mute-audio"]
+    YTT["p"] = subprocess.Popen(args)
+    YTT["id"], YTT["aberto_em"], YTT["pronto"], YTT["cheia_ok"] = t["id"], time.time(), False, False
+    for _ in range(60):
+        if ytt_aberto():
+            break
+        time.sleep(0.25)
+    saida, r = None, None
+    for _ in range(120):  # até ~30 s para o player aparecer
+        if YTT["id"] != t["id"]:
+            return
+        ytt_posicionar()
+        try:
+            r = _ytt_js(YTT_PREPARAR % (json.dumps(YTT_CSS), "true" if mudo else "false"))
+            if r == "erro":
+                break
+            if r == "ok":
+                YTT["pronto"] = True  # só agora a janela passa para a frente do telão (já com o vídeo rodando)
+                if not YTT.get("bordas"):
+                    m = _ytt_js("[(outerWidth - innerWidth) * devicePixelRatio, (outerHeight - innerHeight) * devicePixelRatio]")
+                    lado = max(0, min(20, round(m[0] / 2)))
+                    if m[1] > 0:  # em tela cheia não há borda para medir
+                        YTT["bordas"] = (lado, max(0, min(80, round(m[1]) - lado)))
+                if (x, y, w, h) == ytt_rect({"tela_cheia": True}) and not YTT.get("cheia_ok"):
+                    try:
+                        jan = cdp("Browser.getWindowForTarget", {}, sess=YTT)["windowId"]
+                        cdp("Browser.setWindowBounds", {"windowId": jan, "bounds": {"windowState": "fullscreen"}}, sess=YTT)
+                        YTT["cheia_ok"] = True
+                    except Exception as e:
+                        log.info("YouTube no telão: tela cheia do Edge: %s", e)
+                if not mudo and saida != "ok":
+                    saida = _ytt_saida()
+                if mudo or saida == "ok":
+                    break
+        except Exception:
+            pass
+        time.sleep(0.25)
+    try:
+        ytt_posicionar()
+    except Exception:
+        pass
+    obs = f"https://youtu.be/{vid}" + (" (tela cheia)" if t.get("tela_cheia") else "")
+    if r == "erro":
+        log.info("YouTube no telão: o vídeo %s não abre (removido, privado ou bloqueado)", vid)
+        registrar("telão", "YouTube no telão", ["o vídeo não abre (removido, privado ou bloqueado)"], obs=obs)
+        if ESTADO.telao.get("id") == t["id"]:
+            telao_mostrar({"modo": "padrao"})
+        return
+    registrar("telão", "YouTube no telão", [], obs=obs)
+
+
+def laco_youtube_telao():
+    """Mantém a janela no lugar e, quando o vídeo acaba (ou a janela some), volta o telão para a tela padrão."""
+    if ytt_aberto():  # sobra de antes de reiniciar o OX Show
+        fechar_ytt()
+    try:
+        barra_de_tarefas(True)
+    except Exception:
+        pass
+    while True:
+        time.sleep(1)
+        try:
+            t = ESTADO.telao
+            if t.get("modo") != "youtube":
+                if YTT["p"]:
+                    fechar_ytt()
+                continue
+            if YTT["id"] != t["id"] or time.time() - YTT["aberto_em"] < 8:
+                continue
+            fim = not ytt_aberto()
+            if not fim:
+                ytt_posicionar()
+                _ytt_js(YTT_PREPARAR % (json.dumps(YTT_CSS), "true" if t.get("mudo") else "false"))
+                fim = bool(_ytt_js("(() => { const v = document.querySelector('video');"
+                                   " return !!window.__oxFim || !!(v && v.ended); })()"))
+            if fim and ESTADO.telao.get("id") == t["id"]:
+                telao_mostrar({"modo": "padrao"})
+        except Exception as e:
+            log.info("YouTube no telão: %s", e)
+
+
 _YT_LER = r"""(() => {
   const p = document.getElementById("movie_player"), v = document.querySelector("video");
   const d = p && p.getVideoData ? p.getVideoData() : {};
@@ -1724,6 +2041,8 @@ def telao_na_frente():
     cobrindo o monitor do telão inteiro. Só mexe quando está fora disso (sem piscar)."""
     if os.name != "nt" or not CFG["telao"].get("sempre_na_frente", True):
         return
+    if ESTADO.telao.get("modo") == "youtube" and YTT.get("pronto") and _ytt_janela():
+        return  # o vídeo do YouTube fica na frente do telão (ytt_posicionar)
     from ctypes import wintypes
     user32 = ctypes.windll.user32
     p = TELAO_PROC["p"]
@@ -3100,6 +3419,7 @@ def main():
     threading.Thread(target=laco_vymber_auto, daemon=True).start()
     threading.Thread(target=laco_saida_som, daemon=True).start()
     threading.Thread(target=laco_youtube, daemon=True).start()
+    threading.Thread(target=laco_youtube_telao, daemon=True).start()
     threading.Thread(target=laco_nuvem, daemon=True).start()
     if CFG["telao"].get("abrir_automatico"):
         threading.Thread(target=abrir_telao, daemon=True).start()

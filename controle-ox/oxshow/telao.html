@@ -81,6 +81,27 @@
   #passa{position:absolute;top:-10px;bottom:-10px;left:0;width:900px;background:var(--vermelho);transform:translateX(-1100px) skewX(-24deg);z-index:3;pointer-events:none}
   #passa.vai{transition:transform 1.1s cubic-bezier(.65,0,.35,1);transform:translateX(3000px) skewX(-24deg)}
   @media (prefers-reduced-motion:reduce){#passa{display:none}}
+  /* troca moldura <-> tela cheia: faixas inclinadas cruzam a tela, a troca acontece por trás delas */
+  #troca{position:fixed;inset:0;z-index:50;pointer-events:none;overflow:hidden;visibility:hidden}
+  #troca.on{visibility:visible}
+  #troca i{position:absolute;top:-20%;bottom:-20%;left:-30%;width:160%;transform:translateX(-135%) skewX(-18deg)}
+  #troca .t1{background:#e3261c}
+  #troca .t2{background:#0b0b0c;box-shadow:-18px 0 0 #ff3b2f}
+  #troca .t4{left:auto;right:-30%;width:14%;background:#f5f3ef}
+  #troca.cobre i{transform:translateX(0) skewX(-18deg)}
+  #troca.cobre .t1{transition:transform .52s cubic-bezier(.7,0,.3,1)}
+  #troca.cobre .t2{transition:transform .52s cubic-bezier(.7,0,.3,1) .07s}
+  #troca.cobre .t4{transform:translateX(-760%) skewX(-18deg);transition:transform .6s cubic-bezier(.7,0,.3,1) .02s}
+  #troca.sai i{transform:translateX(135%) skewX(-18deg)}
+  #troca.sai .t2{transition:transform .55s cubic-bezier(.7,0,.3,1)}
+  #troca.sai .t1{transition:transform .55s cubic-bezier(.7,0,.3,1) .08s}
+  #troca.sai .t4{transform:translateX(-1500%) skewX(-18deg);transition:transform .5s cubic-bezier(.7,0,.3,1)}
+  #troca b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .18s ease;
+    font-family:"Archivo","Bahnschrift",sans-serif;font-weight:900;font-style:italic;font-size:150px;letter-spacing:.02em;color:#f5f3ef}
+  #troca b em{font-style:italic;color:#e3261c}
+  #troca b span{display:block;transform:scale(.682,1.125)}  /* o LED estica a imagem: assim o OX sai na proporção certa */
+  #troca.cobre b{opacity:1;transition-delay:.42s}
+  #troca.sai b{opacity:0}
   #aviso{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);color:#777;font:14px "Segoe UI",sans-serif;display:none;z-index:9}
 </style>
 </head>
@@ -117,6 +138,7 @@
 </div>
 <audio id="musica" preload="auto"></audio>
 <audio id="som" preload="auto"></audio>
+<div id="troca" aria-hidden="true"><i class="t1"></i><i class="t2"></i><i class="t4"></i><b><span><em>O</em>X</span></b></div>
 <div id="aviso">Reconectando ao OX Show...</div>
 <script>
 const $ = id => document.getElementById(id);
@@ -449,6 +471,29 @@ function aplicarSom(s){
   tocar(el);
 }
 
+// ---------------- moldura <-> tela cheia com transição (faixas cobrem a tela, troca por trás, faixas saem)
+const SEM_MOVIMENTO = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let tplLigado = null, trocando = false;
+function aplicarTela(){ aplicarTemplate(estado.template || {}); aplicarTelao(estado.telao); }
+function sincronizarTela(){
+  if (trocando) return;  // a troca em andamento aplica o estado mais novo quando a tela estiver coberta
+  const quer = !!(estado.template || {}).ativo;
+  if (tplLigado === null || quer === tplLigado || SEM_MOVIMENTO){ tplLigado = quer; aplicarTela(); return; }
+  trocando = true;
+  const tr = $("troca");
+  tr.className = "on";
+  void tr.offsetWidth;
+  tr.className = "on cobre";
+  setTimeout(() => {
+    tplLigado = !!(estado.template || {}).ativo;
+    aplicarTela();
+    setTimeout(() => {
+      tr.className = "on sai";
+      setTimeout(() => { tr.className = ""; trocando = false; sincronizarTela(); }, 700);
+    }, 380);  // tempo para o vídeo novo aparecer atrás das faixas
+  }, 640);
+}
+
 // ---------------- canal com o OX Show (reconecta sozinho)
 let ultimoDado = Date.now();
 function conectar(){
@@ -457,8 +502,7 @@ function conectar(){
     ultimoDado = Date.now();
     $("aviso").style.display = "none";
     estado = JSON.parse(ev.data);
-    aplicarTemplate(estado.template || {});
-    aplicarTelao(estado.telao);
+    sincronizarTela();
     aplicarMusica(estado.musica);
     aplicarSom(estado.som || {});
     aplicarControle(estado.controle || {});

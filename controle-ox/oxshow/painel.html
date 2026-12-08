@@ -130,6 +130,14 @@
   #yt{margin-bottom:0}
   #ytPular{min-height:46px}
   @media (max-width:560px){ .yt-link{grid-template-columns:1fr} }
+  .yt-telao{display:grid;grid-template-columns:minmax(0,1fr) 170px 190px;gap:10px;max-width:1100px;margin:0 auto}
+  .yt-telao input{min-height:58px;width:100%;padding:0 14px;border-radius:6px;border:1px solid #000;background:var(--lcd);color:var(--ambar);font:16px var(--f-lcd);box-sizing:border-box}
+  .yt-telao input::placeholder{color:var(--ambar-apagado)}
+  .yt-telao input:focus{outline:none;box-shadow:inset 0 2px 8px rgba(0,0,0,.9), 0 0 0 2px var(--latao-2)}
+  .yt-telao select{min-height:58px}
+  .yt-telao button{min-height:58px;font-size:17px}
+  .ytt-agora{display:flex;align-items:center;justify-content:center;gap:16px;margin:14px auto 0;max-width:1100px;font-family:var(--f-lcd);color:var(--ambar-2);text-align:center}
+  @media (max-width:900px){ .yt-telao{grid-template-columns:1fr 1fr} .yt-telao input{grid-column:1 / -1} }
   /* Vymber espelhado */
   .vy{max-width:1100px;margin:0 auto;background:#050505;border-radius:10px;padding:10px;border:1px solid #000;
     box-shadow:0 0 0 3px #2c2d30, 0 0 0 4px #000, inset 0 2px 10px rgba(0,0,0,.9);display:flex;flex-direction:column;gap:10px}
@@ -798,6 +806,17 @@
   </section>
 
   <section>
+    <h2>Rodar do YouTube</h2>
+    <div class="sub">Cole o link de um vídeo. Ele passa no telão direto do YouTube, pela conta Premium (sem anúncio), só a imagem, sem som. Quando acaba, o telão volta para a tela padrão.</div>
+    <form class="yt-telao" id="yttForm">
+      <input type="url" id="yttUrl" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" aria-label="Link do vídeo do YouTube">
+      <select id="yttCheia" aria-label="Tamanho no telão"><option value="0">Na moldura</option><option value="1">Tela cheia</option></select>
+      <button type="submit" class="prim" id="yttRodar">Rodar no telão</button>
+    </form>
+    <div class="ytt-agora" id="yttAgora" hidden><span id="yttAgoraTxt"></span><button type="button" class="prim peq" id="yttParar">Parar</button></div>
+  </section>
+
+  <section>
     <h2>Vídeos</h2>
     <div class="sub">Em loop: entra no rodízio da tela padrão. X vezes por dia: passa espalhado no horário da academia. Com som: a música baixa enquanto ele passa. Tela cheia: o vídeo ocupa o LED inteiro, sem a moldura.</div>
     <div class="lista" id="tlVideos"></div>
@@ -1119,7 +1138,8 @@ function descPasso(p){
   const nomeCena = id => (D.cenas.find(c => c.id === id) || {}).nome || id;
   switch (p.tipo){
     case "telao": return {video: "Telão: vídeo " + semExt(p.arquivo) + (p.repetir ? " (repetindo)" : ""), imagem: "Telão: imagem " + semExt(p.arquivo),
-      site: "Telão: site " + p.url, padrao: "Telão: tela padrão", preto: "Telão: preto"}[p.modo] || "Telão";
+      site: "Telão: site " + p.url, padrao: "Telão: tela padrão", preto: "Telão: preto",
+      youtube: "Telão: YouTube " + (p.url || "") + (p.tela_cheia ? " (tela cheia)" : "")}[p.modo] || "Telão";
     case "musica": return {pausar: "Música: pausar", retomar: "Música: retomar", volume: "Música: volume " + p.volume + "%", proxima: "Música: próxima",
       playlist: "Música: playlist " + p.playlist, programacao: "Música: voltar à programação"}[p.acao] || "Música";
     case "luz": return `Luz: página ${(+p.pagina || 0) + 1}, botão ${TECLAS[p.cena] || p.cena}` + (p.rotulo ? ` (${p.rotulo})` : "");
@@ -1598,6 +1618,19 @@ $("tlFuncSalvar").onclick = async () => {
   cfg.volume_musica_com_video = Math.max(0, Math.min(100, +$("tlVolVideo").value || 0));
   if (await salvarColecao("telao_config", cfg)) carregarVideos();
 };
+$("yttForm").onsubmit = async e => {
+  e.preventDefault();
+  const url = $("yttUrl").value.trim();
+  if (!url){ aviso("Cole o link do vídeo do YouTube", true); return; }
+  if (!/(youtube\.com|youtu\.be)\//i.test(url)){ aviso("Esse link não é do YouTube", true); return; }
+  await cmd("/api/passo", {tipo: "telao", modo: "youtube", url, tela_cheia: $("yttCheia").value === "1", mudo: true}, "YouTube no telão, abrindo");
+};
+$("yttParar").onclick = () => cmd("/api/passo", {tipo: "telao", modo: "padrao"}, "Telão de volta à tela padrão");
+function renderYtTelao(){
+  const t = E && E.telao, on = !!(t && t.modo === "youtube");
+  $("yttAgora").hidden = !on;
+  if (on) $("yttAgoraTxt").textContent = "No telão agora: " + (t.url || "YouTube") + (t.tela_cheia ? " · tela cheia" : " · na moldura");
+}
 $("tlArquivo").onchange = () => {
   const f = [...$("tlArquivo").files];
   $("tlArqNome").textContent = f.length ? (f.length === 1 ? f[0].name + " · " + mb(f[0].size) : f.length + " vídeos · " + mb(f.reduce((a, x) => a + x.size, 0))) : "Nenhum vídeo escolhido";
@@ -2074,7 +2107,7 @@ $("soVoltar").onclick = () => cmd("/api/executar", {tipo: "cena", id: "normal"},
 
 async function carregarMidia(){ try { M = await api("/api/midia"); } catch(e){} }
 async function atualizar(){
-  try { E = await api("/api/estado"); renderAgora(); renderSorteio(); if ($("aba-telao").classList.contains("on")) $("tlJanela").textContent = E.telao.conectado ? "A janela do telão está aberta e conectada" : "A janela do telão não está aberta"; }
+  try { E = await api("/api/estado"); renderAgora(); renderSorteio(); renderYtTelao(); if ($("aba-telao").classList.contains("on")) $("tlJanela").textContent = E.telao.conectado ? "A janela do telão está aberta e conectada" : "A janela do telão não está aberta"; }
   catch(e){ if (e.message !== "PIN inválido") $("status").textContent = "Sem contato com o OX Show"; }
 }
 async function iniciar(){
