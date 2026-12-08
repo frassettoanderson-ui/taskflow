@@ -910,20 +910,39 @@ def monitores():
     except Exception:
         pass
 
-    class MONITORINFO(ctypes.Structure):
+    class MONITORINFOEX(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
-                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD), ("szDevice", wintypes.WCHAR * 32)]
+
+    class DISPLAY_DEVICE(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("DeviceName", wintypes.WCHAR * 32), ("DeviceString", wintypes.WCHAR * 128),
+                    ("StateFlags", wintypes.DWORD), ("DeviceID", wintypes.WCHAR * 128), ("DeviceKey", wintypes.WCHAR * 128)]
+
+    def aparelho(dev):
+        """Id do monitor ligado na saída (ex.: MONITOR\\NOVE45E\\... = NovaStar do LED)."""
+        ids = []
+        for i in range(4):
+            dd = DISPLAY_DEVICE()
+            dd.cb = ctypes.sizeof(DISPLAY_DEVICE)
+            if not user32.EnumDisplayDevicesW(dev, i, ctypes.byref(dd), 0):
+                break
+            ids.append(dd.DeviceID)
+        return " ".join(ids)
 
     lista = []
     PROC = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 
     def cb(h, _hdc, _r, _lp):
-        mi = MONITORINFO()
-        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        mi = MONITORINFOEX()
+        mi.cbSize = ctypes.sizeof(MONITORINFOEX)
         user32.GetMonitorInfoW(h, ctypes.byref(mi))
         rc = mi.rcMonitor
+        try:
+            ap = aparelho(mi.szDevice)
+        except Exception:
+            ap = ""
         lista.append({"x": rc.left, "y": rc.top, "w": rc.right - rc.left, "h": rc.bottom - rc.top,
-                      "principal": bool(mi.dwFlags & 1)})
+                      "principal": bool(mi.dwFlags & 1), "saida": mi.szDevice, "aparelho": ap})
         return 1
 
     user32.EnumDisplayMonitors(None, None, PROC(cb), 0)
@@ -1930,6 +1949,12 @@ def laco_ceder_21h():
 
 def monitor_do_telao():
     mons = monitores()
+    # 08/12/2026: com um segundo monitor ligado e a configuração de tela mexida, "secundário" passou a ser o
+    # monitor errado. O LED é o que tem a NovaStar (id NOVE45E): ele manda, venha na posição que vier.
+    ap = (CFG["telao"].get("monitor_aparelho") or "NOVE45E").upper()
+    led = next((x for x in mons if ap and ap in (x.get("aparelho") or "").upper()), None)
+    if led:
+        return led
     escolha = CFG["telao"].get("monitor", "secundario")
     if isinstance(escolha, int) and 1 <= escolha <= len(mons):
         return mons[escolha - 1]
