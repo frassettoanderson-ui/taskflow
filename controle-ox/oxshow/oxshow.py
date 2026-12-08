@@ -951,7 +951,11 @@ def abrir_telao():
     url = f"http://127.0.0.1:{CFG.get('porta_painel', 8710)}/telao" + (f"?saida={quote(saida)}" if saida else "")
     args = [nav, f"--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--no-default-browser-check",
             "--use-fake-ui-for-media-stream",
-            "--autoplay-policy=no-user-gesture-required", "--disable-features=Translate,TranslateUI",
+            "--autoplay-policy=no-user-gesture-required",
+            # o Edge pausava o vídeo (sem som) achando que a janela estava escondida: tranco + recarga
+            "--disable-features=Translate,TranslateUI,CalculateNativeWinOcclusion",
+            "--disable-background-media-suspend", "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
             "--noerrdialogs", "--disable-session-crashed-bubble", "--disable-infobars",
             f"--user-data-dir={os.path.join(BASE, 'navegador')}", f"--window-position={m['x']},{m['y']}"]
     fechar_telao()
@@ -969,7 +973,7 @@ def fechar_telao():
         subprocess.run(["powershell", "-NoProfile", "-Command",
                         "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + perfil.replace("'", "''") +
                         "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
-                       capture_output=True, timeout=20)
+                       capture_output=True, timeout=20, creationflags=0x08000000)
 
 
 # ---------------------------------------------------------- VYMBER (janela própria, espelhada no painel)
