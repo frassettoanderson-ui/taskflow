@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <!-- Backdrop 2,20 x 2,20 m do Curso de Corrida (12/12/2026), estilo xadrez com as logos repetindo (referência do usuário 07/12).
      A 1ª versão (painel com título + parede de patrocinadores) está em backdrop-v1-painel.html.
-     1px aqui = 1 mm na lona. Grade 7 colunas x 10 linhas (cada quadro 314 x 220 mm):
-     brancos = patrocinadores (cada um 2 vezes) + 1 D'Zimba no meio · pretos = logo D'Zimba · verde-limão = nome e data do curso.
-     Gerar: bash _dev/backdrop/gerar.sh (JPG 100 dpi + PDF em tamanho real). -->
+     1px aqui = 1 mm na lona. Grade 8 colunas x 9 linhas (cada quadro 275 x 244 mm), desde 08/12 com a Vivece (18 patrocinadores):
+     36 brancos = cada patrocinador 2 vezes · pretos = logo D'Zimba · verde-limão = nome e data do curso.
+     Gerar: bash _dev/backdrop/gerar.sh (JPG 100 dpi + PDF em tamanho real). O gerar.sh tira 4 quadrantes (#q=x,y) e junta:
+     numa captura só de 8661 px o Chrome deixava o canto inferior direito sem desenhar. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -11,13 +12,13 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 2200px; height: 2200px; overflow: hidden; }
-  body { display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(10, 1fr); background: #fff; }
+  body { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(9, 1fr); background: #fff; }
   .q { display: grid; place-items: center; overflow: hidden; min-width: 0; min-height: 0; }
-  .branco { background: #fff; padding: 30px 34px; }
-  .branco img { max-width: 100%; max-height: 132px; object-fit: contain; }
-  .branco img.alta { max-height: 162px; }
+  .branco { background: #fff; padding: 34px 26px; }
+  .branco img { max-width: 100%; max-height: 128px; object-fit: contain; }
+  .branco img.alta { max-height: 168px; }
   .preto { background: #0a0c09; }
-  .preto img, .branco img.dz { height: 170px; max-height: none; width: auto; }
+  .preto img { width: 222px; height: auto; }
   .lime { background: #b4e31e; color: #0a0c09; text-align: center; font-family: 'Big Shoulders Display', sans-serif; font-weight: 900; text-transform: uppercase; }
   .lime i { display: block; font-style: normal; font-size: 28px; letter-spacing: .3em; margin-bottom: 6px; }
   .lime b { display: block; font-size: 64px; line-height: .88; letter-spacing: .02em; white-space: nowrap; }
@@ -30,15 +31,14 @@
   // ordem do site; 1 = logo mais vertical/redonda
   var S = [['melo-logistica.svg'], ['axiis-bank.svg'], ['cref3-sc.png'], ['souza.png', 1], ['sulgesso.png'], ['radio-89.png', 1],
            ['whey-no-palito.png', 1], ['fisionow.png', 1], ['sao-luiz.png'], ['pmed.png'], ['lz-moda-fitness.png', 1], ['eliani.png'],
-           ['easy-coach.png'], ['perpetuo-socorro.png'], ['m10-runners.png'], ['mic-filmes.png'], ['despertar.png']];
-  // 35 quadros brancos: os 17, a D'Zimba no meio e os 17 de novo começando do meio da lista (o repetido fica longe)
-  var brancos = S.concat([['dz']], S.slice(8), S.slice(0, 8));
-  var html = '', ib = 0, ic = 0;
-  for (var r = 0; r < 10; r++) for (var c = 0; c < 7; c++) {
+           ['easy-coach.png'], ['perpetuo-socorro.png'], ['m10-runners.png'], ['mic-filmes.png'], ['despertar.png'], ['vivece.png']];
+  // 36 quadros brancos: os 18 e os 18 de novo começando do meio da lista (o repetido fica longe)
+  var brancos = S.concat(S.slice(9), S.slice(0, 9));
+  var html = '', ib = 0;
+  for (var r = 0; r < 9; r++) for (var c = 0; c < 8; c++) {
     if ((r + c) % 2 === 0) {
       var s = brancos[ib++];
-      html += s[0] === 'dz' ? '<div class="q branco"><img class="dz" src="' + DZ + '"></div>'
-        : '<div class="q branco"><img' + (s[1] ? ' class="alta"' : '') + ' src="' + P + s[0] + '"></div>';
+      html += '<div class="q branco"><img' + (s[1] ? ' class="alta"' : '') + ' src="' + P + s[0] + '"></div>';
     } else if ((r - c + 40) % 4 === 1) {   // coloridos em diagonais alternadas: preto e verde
       html += '<div class="q preto"><img src="' + DZ + '"></div>';
     } else {
@@ -46,6 +46,9 @@
     }
   }
   document.body.innerHTML = html;
+  // #q=x,y: mostra só um quadrante (o gerar.sh captura em 4 partes)
+  var q = /q=(\d+),(\d+)/.exec(location.hash);
+  if (q) document.documentElement.style.transform = 'translate(-' + q[1] + 'px,-' + q[2] + 'px)';
 </script>
 </body>
 </html>
