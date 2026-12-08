@@ -8,6 +8,7 @@ Só usa a biblioteca padrão do Python; pyserial é opcional (luz ambiente na CO
 import base64
 import hashlib
 import ctypes
+import unicodedata
 import http.client
 import queue
 import datetime
@@ -104,6 +105,8 @@ class Estado:
 
     def foto(self):
         t = self.telao_efetivo()
+        if t.get("modo") == "youtube":  # o telão só captura a janela do YouTube depois que o vídeo já está rodando
+            t["pronto"] = bool(YTT.get("pronto") and YTT.get("id") == t.get("id"))
         return {"telao": t, "musica": dict(self.musica), "controle": dict(self.controle), "som": dict(self.som),
                 "template": {"ativo": False} if t.get("tela_cheia") else template_atual()}
 
@@ -116,9 +119,7 @@ class Estado:
                 if not loops:
                     return {"modo": "preto", "id": t["id"], "padrao": True, "rodizio": True}
                 arq = loops[RODIZIO["i"] % len(loops)]
-                return {"modo": "video", "arquivo": arq, "repetir": len(loops) == 1, "mudo": not video_cfg(arq).get("som"),
-                        "tela_cheia": bool(video_cfg(arq).get("cheia")),
-                        "id": t["id"] + RODIZIO["n"], "padrao": True, "rodizio": True}
+                return passo_video(arq, repetir=len(loops) == 1, id=t["id"] + RODIZIO["n"], padrao=True, rodizio=True)
             p["id"] = t["id"]
             p["padrao"] = True
             return p
@@ -141,8 +142,42 @@ def video_cfg(arquivo):
     return (DADOS.get("videos") or {}).get(arquivo) or {}
 
 
+# Vídeo do YouTube na lista do telão (08/12/2026): entra em DADOS["videos"] com a chave "youtube:<id>" e tem as
+# mesmas opções de um vídeo enviado (loop, X vezes por dia, só quando mandar, moldura ou tela cheia). Sempre sem som.
+YT_PREFIXO = "youtube:"
+
+
+def e_youtube(arquivo):
+    return str(arquivo or "").startswith(YT_PREFIXO)
+
+
+def videos_todos():
+    """Vídeos da pasta + vídeos do YouTube da lista (na ordem em que foram adicionados)."""
+    return listar("videos", EXT_VIDEO) + [k for k in (DADOS.get("videos") or {}) if e_youtube(k)]
+
+
+def nome_video(arquivo):
+    if e_youtube(arquivo):
+        return video_cfg(arquivo).get("titulo") or "YouTube " + arquivo[len(YT_PREFIXO):]
+    return os.path.splitext(arquivo)[0]
+
+
+def passo_video(arquivo, **extra):
+    """O que o telão mostra para um vídeo da lista (arquivo da pasta ou YouTube), com as opções dele."""
+    c = video_cfg(arquivo)
+    if e_youtube(arquivo):
+        vid = arquivo[len(YT_PREFIXO):]
+        d = {"modo": "youtube", "video": vid, "url": "https://youtu.be/" + vid, "arquivo": arquivo,
+             "titulo": nome_video(arquivo), "mudo": True, "tela_cheia": bool(c.get("cheia")),
+             "inicio": int(c.get("inicio") or 0), "fim": int(c.get("fim") or 0)}
+    else:
+        d = {"modo": "video", "arquivo": arquivo, "mudo": not c.get("som"), "tela_cheia": bool(c.get("cheia"))}
+    d.update(extra)
+    return d
+
+
 def videos_em_loop():
-    return [v for v in listar("videos", EXT_VIDEO) if video_cfg(v).get("tipo") == "loop"]
+    return [v for v in videos_todos() if video_cfg(v).get("tipo") == "loop"]
 
 
 DUCK = {"ativo": False, "pausou_externa": False}
@@ -176,6 +211,11 @@ def atualizar_som_video():
 
 def telao_mostrar(passo):
     modo = passo.get("modo", "padrao")
+    if modo == "video" and e_youtube(passo.get("arquivo")):  # vídeo do YouTube da lista
+        if passo["arquivo"] not in (DADOS.get("videos") or {}):
+            raise FileNotFoundError(f"Vídeo do YouTube não está mais na lista: {passo['arquivo']}")
+        passo = passo_video(passo["arquivo"], **{k: passo[k] for k in ("tela_cheia", "repetir") if k in passo})
+        modo = "youtube"
     novo = {"modo": modo, "id": proximo_id()}
     if modo == "video":
         novo.update(arquivo=passo["arquivo"], repetir=bool(passo.get("repetir")), mudo=bool(passo.get("mudo")),
@@ -190,17 +230,17 @@ def telao_mostrar(passo):
     elif modo == "youtube":
         # só a imagem: o som do vídeo do YouTube nunca vai para a mesa (pedido 08/12)
         novo.update(video=ytt_video_id(passo.get("url") or passo.get("video") or ""), mudo=True,
-                    tela_cheia=bool(passo.get("tela_cheia")))
+                    tela_cheia=bool(passo.get("tela_cheia")), repetir=bool(passo.get("repetir")),
+                    inicio=max(0, int(passo.get("inicio") or 0)), fim=max(0, int(passo.get("fim") or 0)))
         novo["url"] = "https://youtu.be/" + novo["video"]
+        if passo.get("arquivo"):
+            novo.update(arquivo=passo["arquivo"], titulo=passo.get("titulo") or nome_video(passo["arquivo"]))
     elif modo not in ("padrao", "preto"):
         raise ValueError(f"Modo de telão desconhecido: {modo}")
     ESTADO.telao = novo
     ESTADO.controle["pausado"] = False  # vídeo novo sempre começa tocando
     ESTADO.publicar()
     atualizar_som_video()
-    if modo == "youtube":
-        # a página do telão faz a transição (~0,6 s até cobrir a tela); a janela do vídeo abre por trás dela
-        threading.Thread(target=abrir_ytt, args=(dict(novo),), daemon=True).start()
     if SORTEIO_MUSICA["volume"] is not None and not sorteio_no_telao():
         threading.Thread(target=sorteio_musica_voltar, daemon=True).start()
 
@@ -242,11 +282,11 @@ def telao_controle(p):
     elif a in ("pausar", "tocar"):
         ESTADO.controle["pausado"] = a == "pausar"
     elif a in ("proximo", "anterior"):
-        videos = listar("videos", EXT_VIDEO)
+        videos = videos_todos()
         if not videos:
             raise ValueError("Nenhum vídeo na pasta de vídeos")
         t = ESTADO.telao_efetivo()
-        atual = t.get("arquivo") if t.get("modo") == "video" else None
+        atual = t.get("arquivo") if t.get("modo") in ("video", "youtube") else None
         i = videos.index(atual) if atual in videos else -1
         i = (i + (1 if a == "proximo" else -1)) % len(videos)
         ESTADO.controle["pausado"] = False
@@ -833,7 +873,8 @@ def verificar_antes(item):
         passos = ev.get("passos", []) if ev else []
         tipos = {p.get("tipo") for p in passos}
         for p in passos:
-            if p.get("tipo") == "telao" and p.get("modo") == "video" and not os.path.isfile(caminho_midia("videos", p["arquivo"])):
+            if p.get("tipo") == "telao" and p.get("modo") == "video" and not (
+                    (DADOS.get("videos") or {}).get(p["arquivo"]) if e_youtube(p["arquivo"]) else os.path.isfile(caminho_midia("videos", p["arquivo"]))):
                 falhas.append(f"vídeo sumiu: {p['arquivo']}")
         if tipos & {"luz", "luz_timeline", "blackout"}:
             try:
@@ -978,6 +1019,8 @@ def abrir_telao():
     saida = CFG["telao"].get("saida_som", "MBS16CH")
     url = f"http://127.0.0.1:{CFG.get('porta_painel', 8710)}/telao" + (f"?saida={quote(saida)}" if saida else "")
     args = [nav, f"--kiosk", url, "--edge-kiosk-type=fullscreen", "--no-first-run", "--no-default-browser-check",
+            # libera a lista de saídas de som (para o telão e o sorteio tocarem na mesa) sem abrir o microfone.
+            # Não trocar por --auto-accept-camera-and-microphone-capture: com ela o Edge esconde os nomes das saídas.
             "--use-fake-ui-for-media-stream",
             "--autoplay-policy=no-user-gesture-required",
             # o Edge pausava o vídeo (sem som) achando que a janela estava escondida: tranco + recarga
@@ -1549,6 +1592,22 @@ def _vy_saida():
     return (r.get("result") or {}).get("value")
 
 
+def vymber_refazer_som():
+    """08/12/2026: se a janela do telão precisou ligar o microfone (para ler o nome da saída da mesa), a
+    interface USB da mesa (MBS16CH) muda de modo: o som do Vymber que já estava tocando fica mudo até a faixa trocar.
+    Reabrir o Vymber recria o som (uns 5 s de pausa; volta no volume salvo)."""
+    time.sleep(3)
+    if not vymber_aberto() or janela_protegida() or sorteio_no_telao():
+        return
+    log.info("telão abriu: reabrindo o Vymber para o som não ficar mudo")
+    try:
+        fechar_vymber()
+        time.sleep(2)
+        abrir_vymber()
+    except Exception as e:
+        log.warning("Vymber: não reabri depois do telão (%s)", e)
+
+
 def laco_saida_som():
     """Confere a cada 10 s que o Vymber continua saindo na mesa (a página pode recarregar e perder a escolha)."""
     ultimo = None
@@ -1658,46 +1717,52 @@ def fechar_youtube(retomar_vymber=True):
 
 
 # ---------------------------------------------------------- YOUTUBE NO TELÃO (08/12/2026)
-# Vídeo do YouTube no LED, na moldura ou em tela cheia, pela conta Premium (sem anúncio). A janela do telão é
-# InPrivate (kiosk) e não tem login; por isso o vídeo roda numa janela própria (perfil telao-youtube, cópia do
-# perfil logado do YouTube da música), sem borda e por cima do telão, no lugar exato do vídeo da moldura ou
-# cobrindo o monitor do LED inteiro. Quando o vídeo acaba, a janela fecha e o telão volta à tela padrão.
+# Vídeo do YouTube da lista do telão (moldura ou tela cheia), pela conta Premium (sem anúncio) e sempre sem som.
+# A janela do telão é InPrivate (kiosk) e não tem login; por isso o vídeo roda num Edge próprio (perfil
+# telao-youtube, cópia do perfil logado do YouTube da música), em tela cheia, ESCONDIDO ATRÁS do telão. O telão
+# continua "sempre por cima": o OX Show copia os quadros da página do YouTube pelo protocolo de depuração
+# (Page.startScreencast) e manda para o telão como imagens em sequência (/telao/youtube.mjpg), que entram na
+# moldura ou na tela inteira como um vídeo qualquer.
+# Tentativas anteriores no mesmo dia: janela do YouTube por cima do telão (o Edge em modo app recusa TOPMOST e
+# desenha uma moldura clara de 7 px que não sai) e captura de janela no telão (getDisplayMedia: o Edge mostra a
+# barra "compartilhando uma janela" por cima do LED e escurece a tela). Ver CLAUDE.md.
 YTT = {"p": None, "ws": None, "alvo": None, "trava": threading.Lock(), "n": 0, "filtro": "youtube",
        "porta": lambda: int((CFG.get("youtube_telao") or {}).get("porta_cdp") or 9336), "id": None, "aberto_em": 0.0}
-YTT_TITULO = "OX Show - YouTube no telão"
+# último quadro da página do YouTube (JPEG) para o /telao/youtube.mjpg
+QUADRO = {"jpg": None, "id": None, "n": 0, "cond": threading.Condition()}
 YTT_CSS = """
 html,body{overflow:hidden!important;background:#000!important;margin:0!important}
 #movie_player,.html5-video-player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;
   z-index:2147483646!important;background:#000!important}
 .html5-video-container{position:absolute!important;inset:0!important;width:100vw!important;height:100vh!important}
 video.html5-main-video,video{position:absolute!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;
-  object-fit:fill!important}
+  object-fit:contain!important}
 .ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-ce-element,.ytp-pause-overlay,.ytp-watermark,
 .ytp-paid-content-overlay,.ytp-cards-teaser,.iv-branding,.ytp-autonav-endscreen-countdown-overlay,.html5-endscreen,
 .ytp-show-cards-title,.ytp-spinner,.ytp-contextmenu,#masthead-container,ytd-masthead,ytd-popup-container,
 tp-yt-iron-overlay-backdrop,.ytp-autonav-endscreen,.ytp-fullerscreen-edu-button,.ytp-overlays-container,
 .ytp-player-content,.ytp-iv-player-content,.ytp-suggested-action,#chat,#secondary,#below,
-.ytp-caption-window-container{display:none!important}
+.ytp-caption-window-container,.ytp-tooltip,.ytp-bezel,.ytp-bezel-text-wrapper{display:none!important}
 """
+# %(css)s, %(inicio)s
 YTT_PREPARAR = """(() => {
   if (!document.getElementById('oxshow-css')) {
-    const s = document.createElement('style'); s.id = 'oxshow-css'; s.textContent = %s;
+    const s = document.createElement('style'); s.id = 'oxshow-css'; s.textContent = %(css)s;
     (document.head || document.documentElement).appendChild(s);
     dispatchEvent(new Event('resize'));
   }
   if (!window.__oxOuvindo) { window.__oxOuvindo = true; document.addEventListener('ended', () => { window.__oxFim = true; }, true); }
-  if (document.title !== 'OX Show - YouTube no telão') document.title = 'OX Show - YouTube no telão';
   const p = document.getElementById('movie_player'), v = document.querySelector('video');
   const erro = document.querySelector('.ytp-error');
   if (erro && erro.offsetParent !== null) return 'erro';
   if (!v || !p) return 'sem video';
-  const mudo = %s;
-  if (p.mute && p.isMuted && p.isMuted() !== mudo) { if (mudo) p.mute(); else { p.unMute(); p.setVolume && p.setVolume(100); } }
-  v.muted = mudo;
-  if (!mudo && !window.__oxVol && p.setVolume) { window.__oxVol = true; p.setVolume(100); }
+  if (p.mute && p.isMuted && !p.isMuted()) p.mute();
+  v.muted = true;
   if (document.querySelector('.ad-showing')) return 'anuncio';
+  const ini = %(inicio)s;
+  if (ini > 0 && !window.__oxIni && v.readyState > 0) { window.__oxIni = true; if (v.currentTime < ini - 1) { if (p.seekTo) p.seekTo(ini, true); else v.currentTime = ini; } }
   if (v.paused && !window.__oxFim) { if (p.playVideo) p.playVideo(); else v.play().catch(() => {}); }
-  return 'ok';
+  return v.currentTime > 0 && !v.paused ? 'ok' : 'carregando';
 })()"""
 
 
@@ -1716,6 +1781,62 @@ def _ytt_js(expr):
     return (r.get("result") or {}).get("value")
 
 
+def _ytt_preparar(t):
+    return _ytt_js(YTT_PREPARAR % {"css": json.dumps(YTT_CSS), "inicio": int(t.get("inicio") or 0)})
+
+
+def _ytt_transmitir(id_, w, h):
+    """Copia os quadros da página do YouTube enquanto esse vídeo estiver aberto. Se cair (página ainda carregando,
+    YouTube trocou de página), conecta de novo."""
+    falhas = 0
+    while YTT["id"] == id_ and falhas < 60:
+        if _ytt_transmitir_uma(id_, w, h):
+            falhas = 0
+        falhas += 1
+        time.sleep(1)
+
+
+def _ytt_transmitir_uma(id_, w, h):
+    """Uma conexão própria (separada dos comandos). Cada quadro precisa de "recebido" (ack), senão o navegador para
+    de mandar. Devolve True se chegou a mandar algum quadro."""
+    sess = {"ws": None, "alvo": None, "filtro": "youtube", "porta": YTT["porta"]}
+    chegou = False
+    YTT["tx"] = sess
+    n = 0
+    try:
+        _ws_conectar(sess)
+        s = sess["ws"]
+        s.settimeout(None)  # vídeo parado não manda quadro: esperar sem limite (fechar_ytt fecha a conexão)
+
+        def enviar(metodo, params):
+            nonlocal n
+            n += 1
+            _ws_enviar(s, json.dumps({"id": n, "method": metodo, "params": params}))
+        enviar("Page.enable", {})
+        enviar("Page.startScreencast", {"format": "jpeg", "quality": 85, "maxWidth": w, "maxHeight": h, "everyNthFrame": 1})
+        while YTT["id"] == id_:
+            m = json.loads(_ws_receber(s))
+            if m.get("method") == "Page.screencastFrame":
+                p = m["params"]
+                enviar("Page.screencastFrameAck", {"sessionId": p["sessionId"]})
+                jpg = base64.b64decode(p["data"])
+                chegou = True
+                with QUADRO["cond"]:
+                    QUADRO["jpg"], QUADRO["id"] = jpg, id_
+                    QUADRO["n"] += 1
+                    QUADRO["cond"].notify_all()
+            elif m.get("error"):
+                raise RuntimeError(m["error"].get("message", "erro do navegador"))
+    except Exception as e:
+        if YTT["id"] == id_:
+            log.info("YouTube no telão: a cópia da imagem parou (%s)", e)
+    finally:
+        _ws_fechar(sess)
+        if YTT.get("tx") is sess:
+            YTT["tx"] = None
+    return chegou
+
+
 def ytt_video_id(link):
     url, tem_video = _yt_link(link)
     q = parse_qs(urlparse(url).query)
@@ -1725,243 +1846,139 @@ def ytt_video_id(link):
     return vid
 
 
-def ytt_rect(t):
-    """Onde a janela do YouTube fica: o monitor do LED inteiro (tela cheia) ou o lugar do vídeo da moldura.
-    O palco do template é 2816x960 comprimido no monitor; o vídeo da moldura é o canto de 2072x792."""
-    m = monitor_do_telao()
-    if not m:
-        return None
-    if t.get("tela_cheia") or not template_atual().get("ativo"):
-        return m["x"], m["y"], m["w"], m["h"]
-    return m["x"], m["y"], round(m["w"] * 2072 / 2816), round(m["h"] * 792 / 960)
-
-
-def _janelas_com_titulo(prefixos):
-    """Janelas visíveis cujo título começa com um dos prefixos (na ordem de cima para baixo)."""
-    if os.name != "nt":
-        return []
-    from ctypes import wintypes
-    user32 = ctypes.windll.user32
-    achadas = []
-    PROC = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HWND, wintypes.LPARAM)
-
-    def cb(h, _lp):
-        if user32.IsWindowVisible(h):
-            n = user32.GetWindowTextLengthW(h)
-            buf = ctypes.create_unicode_buffer(n + 1)
-            user32.GetWindowTextW(h, buf, n + 1)
-            if buf.value.startswith(prefixos):
-                achadas.append(h)
-        return 1
-
-    user32.EnumWindows(PROC(cb), 0)
-    return achadas
-
-
-def _ytt_janela():
-    """A janela do YouTube: achada pelo título que o OX Show põe na página e guardada (o YouTube troca o título)."""
-    if not YTT["p"]:
-        return None
-    h = YTT.get("hwnd")
-    if h and ctypes.windll.user32.IsWindow(ctypes.c_void_p(h)):
-        return h
-    achadas = _janelas_com_titulo((YTT_TITULO,))
-    YTT["hwnd"] = achadas[0] if achadas else None
-    return YTT["hwnd"]
-
-
-def ytt_posicionar():
-    """Sem borda, no lugar certo e (com o vídeo já rodando) na frente do telão. Só mexe quando precisa."""
-    t = ESTADO.telao
-    if t.get("modo") != "youtube":
-        return
-    h = _ytt_janela()
-    alvo = ytt_rect(t)
-    if not h or not alvo:
-        return
-    from ctypes import wintypes
-    user32 = ctypes.windll.user32
-    x, y, w, ht = alvo
-    # a barra de título do Edge em modo app é desenhada dentro da janela e há bordas invisíveis dos lados e
-    # embaixo: a janela fica maior que o alvo para que só a página caia exatamente no lugar
-    # na tela cheia o próprio Edge fica em tela cheia (abrir_ytt): sem barra nem borda, o Windows não deixa a
-    # janela passar da altura do monitor + 20 px
-    cheia = alvo == ytt_rect({"tela_cheia": True})
-    lado, barra = (0, 0) if cheia else (YTT.get("bordas") or (0, 0))
-    x, y, w, ht = x - lado, y - barra, w + 2 * lado, ht + barra + lado
-    estilo = user32.GetWindowLongW(h, -16)
-    sem_borda = estilo if cheia else estilo & ~(0x00C00000 | 0x00040000)  # sem barra de título nem borda
-    r = wintypes.RECT()
-    user32.GetWindowRect(h, ctypes.byref(r))
-    no_lugar = (r.left, r.top, r.right - r.left, r.bottom - r.top) == (x, y, w, ht)
-    pt = wintypes.POINT(x + w // 2, y + barra + (ht - barra - lado) // 2)
-    user32.WindowFromPoint.restype = wintypes.HWND
-    user32.WindowFromPoint.argtypes = [wintypes.POINT]
-    user32.GetAncestor.restype = wintypes.HWND
-    na_frente = user32.GetAncestor(user32.WindowFromPoint(pt), 2) == h
-    if estilo == sem_borda and no_lugar and na_frente:
-        return
-    if estilo != sem_borda:
-        user32.SetWindowLongW(h, -16, sem_borda)
-    if not (estilo == sem_borda and no_lugar):
-        # SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED: borda e lugar numa chamada, ordem em outra
-        user32.SetWindowPos(h, None, x, y, w, ht, 0x0004 | 0x0010 | 0x0020)
-    if not YTT.get("pronto") or na_frente:
-        return
-    # O Edge em modo app recusa HWND_TOPMOST (testado 08/12). Então, enquanto o YouTube passa, o telão sai da
-    # camada "sempre por cima" e fica logo abaixo da janela do YouTube; a barra de tarefas do Windows (que é
-    # "sempre por cima" e apareceria no LED) fica escondida. fechar_ytt() devolve tudo.
-    teloes = _janelas_com_titulo(TELAO_TITULOS)
-    for ht_tel in teloes:  # HWND_NOTOPMOST; SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-        user32.SetWindowPos(ht_tel, wintypes.HWND(-2), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
-    user32.SetWindowPos(h, wintypes.HWND(0), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010 | 0x0040)  # HWND_TOP
-    for ht_tel in teloes:
-        user32.SetWindowPos(ht_tel, h, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
-    barra_de_tarefas(False)
-
-
-def barra_de_tarefas(mostrar):
-    """Esconde/mostra a barra de tarefas do monitor principal (só se o telão estiver nele)."""
-    if os.name != "nt":
-        return
-    user32 = ctypes.windll.user32
-    user32.FindWindowW.restype = ctypes.c_void_p
-    h = user32.FindWindowW("Shell_TrayWnd", None)
-    if not h:
-        return
-    visivel = bool(user32.IsWindowVisible(ctypes.c_void_p(h)))
-    if mostrar and not visivel:
-        user32.ShowWindow(ctypes.c_void_p(h), 5)  # SW_SHOW
-    elif not mostrar and visivel and (monitor_do_telao() or {}).get("principal"):
-        user32.ShowWindow(ctypes.c_void_p(h), 0)  # SW_HIDE
-
-
-def _ytt_saida():
-    nome = CFG["telao"].get("saida_som", "MBS16CH")
-    if not nome:
-        return "ok"
-    for perm in ("audioCapture", "speakerSelection"):
-        try:
-            cdp("Browser.grantPermissions", {"origin": "https://www.youtube.com", "permissions": [perm]}, sess=YTT)
-        except Exception:
-            pass
-    return _ytt_js("""(async () => {
-  const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind == 'audiooutput'
-    && x.deviceId != 'default' && x.deviceId != 'communications' && x.label.includes(%s));
-  if (!d) return 'sem saída';
-  const m = [...document.querySelectorAll('video, audio')];
-  if (!m.length) return 'sem player';
-  for (const e of m) if (e.sinkId !== d.deviceId) await e.setSinkId(d.deviceId);
-  return 'ok';
-})()""" % json.dumps(nome))
-
-
 def fechar_ytt():
+    YTT["id"] = None  # antes de fechar a cópia dos quadros (ela confere o id para saber que foi de propósito)
     _ws_fechar(YTT)
+    if YTT.get("tx"):
+        _ws_fechar(YTT["tx"])
+    with QUADRO["cond"]:
+        QUADRO["jpg"], QUADRO["id"] = None, None
+        QUADRO["cond"].notify_all()
     p = YTT["p"]
     if p and p.poll() is None:
         p.terminate()
-    YTT["p"], YTT["id"], YTT["pronto"], YTT["hwnd"] = None, None, False, None
+    if YTT.get("pronto"):
+        YTT["pronto"] = False
+        ESTADO.publicar()  # o telão para a captura
+    YTT["p"], YTT["id"], YTT["pronto"] = None, None, False
     _matar_perfil("telao-youtube")
-    try:
-        barra_de_tarefas(True)
-        telao_na_frente()  # o telão volta a ser "sempre por cima"
-    except Exception:
-        log.exception("YouTube no telão: devolver o telão")
 
 
 def abrir_ytt(t):
-    """Abre a página normal do vídeo (o modo "embed" sem site de origem dá erro 153) e deixa só o player na janela."""
+    """Abre a página normal do vídeo (o modo "embed" sem site de origem dá erro 153), em tela cheia no monitor do
+    LED, atrás do telão. Quando o vídeo já está rodando e os quadros chegando, avisa o telão para mostrar."""
     fechar_ytt()
+    YTT["id"] = t["id"]
     nav = achar_navegador()
     if not nav:
         raise RuntimeError("Não achei o Edge nem o Chrome")
-    vid, mudo = t["video"], bool(t.get("mudo"))
-    x, y, w, h = ytt_rect(t) or (0, 0, 1280, 720)
-    url = f"https://www.youtube.com/watch?v={vid}"
+    vid = t["video"]
+    m = monitor_do_telao() or {"x": 0, "y": 0, "w": 1920, "h": 1080}
+    ini = int(t.get("inicio") or 0)
+    url = f"https://www.youtube.com/watch?v={vid}" + (f"&t={ini}s" if ini else "")
     args = [nav, f"--app={url}", f"--user-data-dir={os.path.join(BASE, 'telao-youtube')}",
             f"--remote-debugging-port={YTT['porta']()}", "--remote-debugging-address=127.0.0.1",
             "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
             "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-media-suspend",
             "--disable-background-timer-throttling", "--disable-features=Translate,TranslateUI,CalculateNativeWinOcclusion",
-            "--disable-session-crashed-bubble", "--noerrdialogs", "--hide-scrollbars",
-            f"--window-size={w},{h}", f"--window-position={x},{y}", "--mute-audio"]
+            "--disable-session-crashed-bubble", "--noerrdialogs", "--hide-scrollbars", "--mute-audio",
+            f"--window-size={m['w']},{m['h']}", f"--window-position={m['x']},{m['y']}"]
     YTT["p"] = subprocess.Popen(args)
-    YTT["id"], YTT["aberto_em"], YTT["pronto"], YTT["cheia_ok"] = t["id"], time.time(), False, False
+    YTT["aberto_em"], YTT["pronto"] = time.time(), False
     for _ in range(60):
         if ytt_aberto():
             break
         time.sleep(0.25)
-    saida, r = None, None
-    for _ in range(120):  # até ~30 s para o player aparecer
+    cheia_em, r = None, None
+    for _ in range(120):  # até ~30 s para o vídeo começar
         if YTT["id"] != t["id"]:
             return
-        ytt_posicionar()
         try:
-            r = _ytt_js(YTT_PREPARAR % (json.dumps(YTT_CSS), "true" if mudo else "false"))
+            if cheia_em is None:
+                # tela cheia do próprio Edge: a página fica do tamanho exato do LED (sem barra de título)
+                jan = cdp("Browser.getWindowForTarget", {}, sess=YTT)["windowId"]
+                cdp("Browser.setWindowBounds", {"windowId": jan, "bounds": {"windowState": "fullscreen"}}, sess=YTT)
+                cheia_em = time.time()
+                threading.Thread(target=_ytt_transmitir, args=(t["id"], m["w"], m["h"]), daemon=True).start()
+            r = _ytt_preparar(t)
             if r == "erro":
                 break
-            if r == "ok":
-                YTT["pronto"] = True  # só agora a janela passa para a frente do telão (já com o vídeo rodando)
-                if not YTT.get("bordas"):
-                    m = _ytt_js("[(outerWidth - innerWidth) * devicePixelRatio, (outerHeight - innerHeight) * devicePixelRatio]")
-                    lado = max(0, min(20, round(m[0] / 2)))
-                    if m[1] > 0:  # em tela cheia não há borda para medir
-                        YTT["bordas"] = (lado, max(0, min(80, round(m[1]) - lado)))
-                if (x, y, w, h) == ytt_rect({"tela_cheia": True}) and not YTT.get("cheia_ok"):
-                    try:
-                        jan = cdp("Browser.getWindowForTarget", {}, sess=YTT)["windowId"]
-                        cdp("Browser.setWindowBounds", {"windowId": jan, "bounds": {"windowState": "fullscreen"}}, sess=YTT)
-                        YTT["cheia_ok"] = True
-                    except Exception as e:
-                        log.info("YouTube no telão: tela cheia do Edge: %s", e)
-                if not mudo and saida != "ok":
-                    saida = _ytt_saida()
-                if mudo or saida == "ok":
-                    break
+            # 1,5 s depois da tela cheia (a página já no tamanho final) e com quadro chegando
+            if r == "ok" and time.time() - cheia_em > 1.5 and QUADRO["id"] == t["id"]:
+                YTT["pronto"] = True
+                ESTADO.publicar()
+                break
         except Exception:
             pass
         time.sleep(0.25)
-    try:
-        ytt_posicionar()
-    except Exception:
-        pass
+    nome = t.get("titulo") or "YouTube no telão"
     obs = f"https://youtu.be/{vid}" + (" (tela cheia)" if t.get("tela_cheia") else "")
-    if r == "erro":
-        log.info("YouTube no telão: o vídeo %s não abre (removido, privado ou bloqueado)", vid)
-        registrar("telão", "YouTube no telão", ["o vídeo não abre (removido, privado ou bloqueado)"], obs=obs)
-        if ESTADO.telao.get("id") == t["id"]:
-            telao_mostrar({"modo": "padrao"})
+    if not YTT.get("pronto"):
+        if YTT["id"] != t["id"]:
+            return
+        log.info("YouTube no telão: o vídeo %s não abriu (%s)", vid, r)
+        registrar("telão", nome, ["o vídeo do YouTube não abriu (removido, privado, bloqueado ou sem internet)"], obs=obs)
+        ytt_seguir(t, repetir=False)
         return
-    registrar("telão", "YouTube no telão", [], obs=obs)
+    if not t.get("rodizio"):  # o rodízio não registra cada volta (igual aos vídeos da pasta)
+        registrar("telão", nome, [], obs=obs)
+
+
+def ytt_seguir(t, repetir=None):
+    """O trecho do vídeo acabou: repete (vídeo único em loop), passa o rodízio ou volta para a tela padrão."""
+    if (t.get("repetir") if repetir is None else repetir) and ytt_aberto():
+        _ytt_js("(() => { window.__oxFim = false; const p = document.getElementById('movie_player'); const ini = %d;"
+                " if (p && p.seekTo) { p.seekTo(ini, true); p.playVideo(); } else { const v = document.querySelector('video');"
+                " v.currentTime = ini; v.play(); } return true; })()" % int(t.get("inicio") or 0))
+        return
+    if ESTADO.telao.get("modo") == "youtube" and ESTADO.telao.get("id") == t["id"]:
+        telao_mostrar({"modo": "padrao"})
+    elif t.get("rodizio") and ESTADO.telao.get("modo") == "padrao" and ESTADO.telao_efetivo().get("id") == t["id"]:
+        RODIZIO["i"] += 1
+        RODIZIO["n"] += 1
+        ESTADO.publicar()
+        atualizar_som_video()
+
+
+def _ytt_abrir_seguro(t):
+    try:
+        abrir_ytt(t)
+    except Exception as e:
+        log.info("YouTube no telão: não abriu (%s)", e)
+        registrar("telão", t.get("titulo") or "YouTube no telão", [f"não abriu: {e}"])
+        ytt_seguir(t, repetir=False)
+    finally:
+        YTT["abrindo"] = False
 
 
 def laco_youtube_telao():
-    """Mantém a janela no lugar e, quando o vídeo acaba (ou a janela some), volta o telão para a tela padrão."""
+    """Abre a janela do vídeo do YouTube que estiver no telão (comando, inserção do dia ou rodízio), confere o fim
+    do trecho (fim do vídeo ou o segundo "fim" escolhido) e segue a programação."""
     if ytt_aberto():  # sobra de antes de reiniciar o OX Show
         fechar_ytt()
-    try:
-        barra_de_tarefas(True)
-    except Exception:
-        pass
     while True:
         time.sleep(1)
         try:
-            t = ESTADO.telao
-            if t.get("modo") != "youtube":
-                if YTT["p"]:
+            t = ESTADO.telao_efetivo()
+            if t.get("modo") != "youtube" or ESTADO.clientes == 0:
+                if YTT["p"] and not YTT.get("abrindo"):
                     fechar_ytt()
                 continue
-            if YTT["id"] != t["id"] or time.time() - YTT["aberto_em"] < 8:
+            if YTT["id"] != t["id"]:
+                if not YTT.get("abrindo"):
+                    YTT["abrindo"] = True
+                    threading.Thread(target=_ytt_abrir_seguro, args=(dict(t),), daemon=True).start()
+                continue
+            if YTT.get("abrindo") or not YTT.get("pronto"):
                 continue
             fim = not ytt_aberto()
             if not fim:
-                ytt_posicionar()
-                _ytt_js(YTT_PREPARAR % (json.dumps(YTT_CSS), "true" if t.get("mudo") else "false"))
-                fim = bool(_ytt_js("(() => { const v = document.querySelector('video');"
-                                   " return !!window.__oxFim || !!(v && v.ended); })()"))
-            if fim and ESTADO.telao.get("id") == t["id"]:
-                telao_mostrar({"modo": "padrao"})
+                _ytt_preparar(t)
+                ate = int(t.get("fim") or 0)
+                fim = bool(_ytt_js("(() => { const v = document.querySelector('video'); const ate = %d;"
+                                   " return !!window.__oxFim || !!(v && (v.ended || (ate > 0 && v.currentTime >= ate))); })()" % ate))
+            if fim:
+                ytt_seguir(t, repetir=None if ytt_aberto() else False)
         except Exception as e:
             log.info("YouTube no telão: %s", e)
 
@@ -2041,8 +2058,6 @@ def telao_na_frente():
     cobrindo o monitor do telão inteiro. Só mexe quando está fora disso (sem piscar)."""
     if os.name != "nt" or not CFG["telao"].get("sempre_na_frente", True):
         return
-    if ESTADO.telao.get("modo") == "youtube" and YTT.get("pronto") and _ytt_janela():
-        return  # o vídeo do YouTube fica na frente do telão (ytt_posicionar)
     from ctypes import wintypes
     user32 = ctypes.windll.user32
     p = TELAO_PROC["p"]
@@ -2593,7 +2608,7 @@ def horarios_do_dia(vezes, dia, ordem=0, total=1):
 
 
 def videos_vezes():
-    return [v for v in listar("videos", EXT_VIDEO) if video_cfg(v).get("tipo") == "vezes" and int(video_cfg(v).get("vezes") or 0) > 0]
+    return [v for v in videos_todos() if video_cfg(v).get("tipo") == "vezes" and int(video_cfg(v).get("vezes") or 0) > 0]
 
 
 def agenda_insercoes(dia):
@@ -2632,9 +2647,8 @@ def laco_insercoes():
             INSERCOES["fila"] = [x for x in INSERCOES["fila"] if time.time() - x[0] < 15 * 60]
             if INSERCOES["fila"] and telao_livre():
                 _t, v, i = INSERCOES["fila"].pop(0)
-                telao_mostrar({"modo": "video", "arquivo": v, "mudo": not video_cfg(v).get("som"),
-                               "tela_cheia": bool(video_cfg(v).get("cheia"))})
-                registrar("telão", os.path.splitext(v)[0], [], f"{i + 1}ª passagem do dia")
+                telao_mostrar(passo_video(v))
+                registrar("telão", nome_video(v), [], f"{i + 1}ª passagem do dia")
         except Exception:
             log.exception("inserções do telão")
 
@@ -2684,7 +2698,45 @@ def receber_parte(corpo):
     return {"ok": True, "arquivo": final}
 
 
+def adicionar_youtube(link):
+    """Põe um vídeo do YouTube na lista do telão (título pelo oEmbed público do YouTube, sem chave)."""
+    vid = ytt_video_id(link)
+    chave = YT_PREFIXO + vid
+    if chave in (DADOS.get("videos") or {}):
+        raise ValueError("Esse vídeo do YouTube já está na lista")
+    titulo = ""
+    try:
+        q = urlencode({"url": "https://www.youtube.com/watch?v=" + vid, "format": "json"})
+        req = urllib.request.Request("https://www.youtube.com/oembed?" + q, headers={"User-Agent": "OXShow/" + VERSAO})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            titulo = (json.loads(r.read().decode("utf-8")).get("title") or "")
+        # sem emoji/símbolos no painel (padrão visual): tira tudo que não é letra, número ou pontuação comum
+        titulo = re.sub(r"\s+", " ", "".join(ch for ch in titulo if not unicodedata.category(ch).startswith(("So", "Sk", "Cs", "Co"))
+                                              and ch not in "️‍")).strip(" |-")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            raise ValueError("Esse vídeo não abre fora do YouTube (removido, privado ou bloqueado pelo dono)")
+    except Exception as e:
+        log.info("YouTube: título de %s não veio (%s)", vid, e)
+    with DADOS_LOCK:
+        DADOS.setdefault("videos", {})[chave] = {"tipo": "manual", "vezes": 4, "som": False, "cheia": False,
+                                                 "titulo": titulo[:120] or "YouTube " + vid, "url": "https://youtu.be/" + vid}
+        gravar_json(DADOS_PATH, DADOS)
+    log.info("vídeo do YouTube na lista: %s (%s)", vid, titulo)
+    return {"ok": True, "arquivo": chave, "titulo": titulo}
+
+
 def apagar_video(arquivo):
+    if e_youtube(arquivo):
+        t = ESTADO.telao_efetivo()
+        if t.get("arquivo") == arquivo:
+            raise ValueError("Esse vídeo está no ar agora. Troque o telão antes de tirar da lista.")
+        with DADOS_LOCK:
+            if (DADOS.get("videos") or {}).pop(arquivo, None) is None:
+                raise FileNotFoundError("Vídeo não encontrado")
+            gravar_json(DADOS_PATH, DADOS)
+        log.info("vídeo do YouTube fora da lista: %s", arquivo)
+        return
     origem = caminho_midia("videos", arquivo)
     if not os.path.isfile(origem):
         raise FileNotFoundError("Vídeo não encontrado")
@@ -2706,10 +2758,12 @@ def lista_videos():
     hm = agora().strftime("%H:%M")
     agenda = agenda_insercoes(hoje)
     r = []
-    for v in listar("videos", EXT_VIDEO):
+    for v in videos_todos():
         c = video_cfg(v)
         horas = [h for h, a, _i in agenda if a == v]
-        r.append({"arquivo": v, "tamanho": os.path.getsize(caminho_midia("videos", v)), "tipo": c.get("tipo", "manual"),
+        yt = e_youtube(v)
+        r.append({"arquivo": v, "youtube": yt, "titulo": nome_video(v), "url": c.get("url") if yt else None,
+                  "tamanho": 0 if yt else os.path.getsize(caminho_midia("videos", v)), "tipo": c.get("tipo", "manual"),
                   "vezes": int(c.get("vezes") or 4), "som": bool(c.get("som")), "cheia": bool(c.get("cheia")), "horarios": horas,
                   "proximos": [h for h in horas if h > hm][:4]})
     return r
@@ -2915,6 +2969,9 @@ def validar(colecao, valor):
                 raise ValueError(f"Tipo inválido em '{nome}'")
             if c.get("tipo") == "vezes" and not (1 <= int(c.get("vezes") or 0) <= 96):
                 raise ValueError(f"Número de vezes inválido em '{nome}' (1 a 96)")
+            ini, fim = int(c.get("inicio") or 0), int(c.get("fim") or 0)
+            if ini < 0 or fim < 0 or (fim and fim <= ini):
+                raise ValueError(f"Trecho inválido em '{nome}': o fim precisa ser depois do início")
     elif colecao == "telao_template":
         if not isinstance(valor, dict) or not isinstance(valor.get("ativo"), bool):
             raise ValueError("Template inválido")
@@ -3038,6 +3095,30 @@ class Handler(BaseHTTPRequestHandler):
             except (ConnectionError, OSError):
                 pass
 
+    # ---------- imagem do vídeo do YouTube no telão (JPEG em sequência, só os quadros do vídeo pedido)
+    def _mjpeg(self, id_):
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=oxquadro")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        visto = -1
+        try:
+            while True:
+                with QUADRO["cond"]:
+                    if QUADRO["n"] == visto:
+                        QUADRO["cond"].wait(5)  # sem quadro novo (vídeo parado): repete o último, para notar se o telão saiu
+                    n, jpg, de = QUADRO["n"], QUADRO["jpg"], QUADRO["id"]
+                visto = n
+                if not jpg or str(de) != id_:
+                    continue
+                self.wfile.write(b"--oxquadro\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode() +
+                                 b"\r\n\r\n" + jpg + b"\r\n")
+                self.wfile.flush()
+        except (ConnectionError, OSError):
+            pass
+
     # ---------- canal do telão (Server-Sent Events)
     def _sse(self):
         self.send_response(200)
@@ -3084,6 +3165,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"itens": noticias(), "agora": time.time()}) if self._local() else self._json(403, {"erro": "só no próprio PC"})
         if rota == "/telao/sse":
             return self._sse() if self._local() else self._json(403, {"erro": "só no próprio PC"})
+        if rota == "/telao/youtube.mjpg":
+            return self._mjpeg((parse_qs(url.query).get("id") or [""])[0]) if self._local() else self._json(403, {"erro": "só no próprio PC"})
         if rota.startswith("/midia/"):
             return self._midia(rota[len("/midia/"):]) if self._local() else self._json(403, {"erro": "só no próprio PC"})
         if not rota.startswith("/api/"):
@@ -3120,6 +3203,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"aberto": vymber_aberto(), "erro": str(e)})
         if rota == "/api/previa":
             q = parse_qs(url.query)
+            if "largura" in q and self._local():  # captura grande para conferir detalhe (só no próprio PC)
+                m = monitor_do_telao()
+                jpg, w, h = capturar_monitor(m, max(320, min(1920, int(q["largura"][0]))))
+                return self._json(200, {"src": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii"), "w": w, "h": h})
             return self._json(200, previa(com_foto=q.get("foto", ["1"])[0] != "0", janelas="janelas" in q))
         if rota == "/api/dados":
             return self._json(200, {k: DADOS[k] for k in COLECOES})
@@ -3159,6 +3246,8 @@ class Handler(BaseHTTPRequestHandler):
                 MUSICA.proxima()
             elif rota == "/telao/erro":
                 log.warning("telão: %s", corpo.get("msg"))
+                if str(corpo.get("msg", "")).startswith("saída de som ok") and "(microfone)" in str(corpo.get("msg")):
+                    threading.Thread(target=vymber_refazer_som, daemon=True).start()
                 if corpo.get("musica") and corpo.get("id") == ESTADO.musica.get("id"):
                     MUSICA.proxima()
             return self._json(200, {"ok": True})
@@ -3243,6 +3332,8 @@ class Handler(BaseHTTPRequestHandler):
                 parar_evento()
             elif rota == "/api/videos/enviar":
                 return self._json(200, receber_parte(corpo))
+            elif rota == "/api/videos/youtube":
+                return self._json(200, adicionar_youtube(corpo.get("url", "")))
             elif rota == "/api/videos/apagar":
                 apagar_video(corpo.get("arquivo", ""))
             elif rota == "/api/vymber/abrir":

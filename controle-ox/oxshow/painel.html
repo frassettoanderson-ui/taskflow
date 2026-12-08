@@ -130,14 +130,13 @@
   #yt{margin-bottom:0}
   #ytPular{min-height:46px}
   @media (max-width:560px){ .yt-link{grid-template-columns:1fr} }
-  .yt-telao{display:grid;grid-template-columns:minmax(0,1fr) 170px 190px;gap:10px;max-width:1100px;margin:0 auto}
+  .yt-telao{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:10px;max-width:1100px;margin:0 auto}
   .yt-telao input{min-height:58px;width:100%;padding:0 14px;border-radius:6px;border:1px solid #000;background:var(--lcd);color:var(--ambar);font:16px var(--f-lcd);box-sizing:border-box}
   .yt-telao input::placeholder{color:var(--ambar-apagado)}
   .yt-telao input:focus{outline:none;box-shadow:inset 0 2px 8px rgba(0,0,0,.9), 0 0 0 2px var(--latao-2)}
   .yt-telao select{min-height:58px}
   .yt-telao button{min-height:58px;font-size:17px}
-  .ytt-agora{display:flex;align-items:center;justify-content:center;gap:16px;margin:14px auto 0;max-width:1100px;font-family:var(--f-lcd);color:var(--ambar-2);text-align:center}
-  @media (max-width:900px){ .yt-telao{grid-template-columns:1fr 1fr} .yt-telao input{grid-column:1 / -1} }
+  @media (max-width:700px){ .yt-telao{grid-template-columns:1fr} }
   /* Vymber espelhado */
   .vy{max-width:1100px;margin:0 auto;background:#050505;border-radius:10px;padding:10px;border:1px solid #000;
     box-shadow:0 0 0 3px #2c2d30, 0 0 0 4px #000, inset 0 2px 10px rgba(0,0,0,.9);display:flex;flex-direction:column;gap:10px}
@@ -170,6 +169,8 @@
   .vid .ctl select{width:auto;min-height:40px;padding:6px 10px}
   .vid .ctl input[type=number]{width:74px;min-height:40px;padding:6px 8px;text-align:center}
   .vid .ctl .x{font-size:13px;color:var(--tinta-2)}
+  .vid .ctl .tempo-campo{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--tinta-2)}
+  .vid .ctl input.tempo{width:84px;min-height:40px;padding:6px 8px;text-align:center;font-family:var(--f-lcd);font-variant-numeric:tabular-nums}
   .vid .tag{display:inline-block;margin-left:8px;font:600 11px/1 var(--f-rot);letter-spacing:.14em;text-transform:uppercase;padding:3px 6px;border-radius:3px;border:1px solid currentColor;color:var(--ambar)}
   .vid .tag.som{color:var(--ok)}
   /* horário */
@@ -806,14 +807,12 @@
   </section>
 
   <section>
-    <h2>Rodar do YouTube</h2>
-    <div class="sub">Cole o link de um vídeo. Ele passa no telão direto do YouTube, pela conta Premium (sem anúncio), só a imagem, sem som. Quando acaba, o telão volta para a tela padrão.</div>
+    <h2>Vídeo do YouTube</h2>
+    <div class="sub">Cole o link de um vídeo. Ele entra na lista de vídeos do telão, com as mesmas opções de um vídeo enviado, e passa direto do YouTube pela conta Premium (sem anúncio), só a imagem, sem som.</div>
     <form class="yt-telao" id="yttForm">
       <input type="url" id="yttUrl" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" aria-label="Link do vídeo do YouTube">
-      <select id="yttCheia" aria-label="Tamanho no telão"><option value="0">Na moldura</option><option value="1">Tela cheia</option></select>
-      <button type="submit" class="prim" id="yttRodar">Rodar no telão</button>
+      <button type="submit" class="prim" id="yttRodar">Adicionar à lista</button>
     </form>
-    <div class="ytt-agora" id="yttAgora" hidden><span id="yttAgoraTxt"></span><button type="button" class="prim peq" id="yttParar">Parar</button></div>
   </section>
 
   <section>
@@ -1139,7 +1138,7 @@ function descPasso(p){
   switch (p.tipo){
     case "telao": return {video: "Telão: vídeo " + semExt(p.arquivo) + (p.repetir ? " (repetindo)" : ""), imagem: "Telão: imagem " + semExt(p.arquivo),
       site: "Telão: site " + p.url, padrao: "Telão: tela padrão", preto: "Telão: preto",
-      youtube: "Telão: YouTube " + (p.url || "") + (p.tela_cheia ? " (tela cheia)" : "")}[p.modo] || "Telão";
+      youtube: "Telão: " + (p.titulo || "YouTube " + (p.url || "")) + (p.tela_cheia ? " (tela cheia)" : "")}[p.modo] || "Telão";
     case "musica": return {pausar: "Música: pausar", retomar: "Música: retomar", volume: "Música: volume " + p.volume + "%", proxima: "Música: próxima",
       playlist: "Música: playlist " + p.playlist, programacao: "Música: voltar à programação"}[p.acao] || "Música";
     case "luz": return `Luz: página ${(+p.pagina || 0) + 1}, botão ${TECLAS[p.cena] || p.cena}` + (p.rotulo ? ` (${p.rotulo})` : "");
@@ -1570,6 +1569,17 @@ let V = [];
 const TIPOS_V = [["loop", "Em loop"], ["vezes", "X vezes por dia"], ["manual", "Só quando mandar"]];
 function mb(b){ return b >= 1e9 ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : (b / 1e6).toFixed(1).replace(".", ",") + " MB"; }
 async function carregarVideos(){ try { V = await api("/api/videos"); renderVideos(); } catch(e){} }
+// tempo em m:ss (ou h:mm:ss) <-> segundos; vazio = 0
+function segParaTxt(n){ n = Math.max(0, Math.round(+n || 0)); const h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), s = n % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0"); }
+function txtParaSeg(t){ const p = String(t || "").trim().split(":").map(x => parseInt(x, 10) || 0); return p.reduce((a, x) => a * 60 + x, 0); }
+function mascaraTempo(e){ const d = e.target.value.replace(/\D/g, "").slice(0, 6).replace(/^0+(?=\d{3})/, "");
+  e.target.value = d.length <= 2 ? d : d.length <= 4 ? d.slice(0, -2) + ":" + d.slice(-2) : d.slice(0, -4) + ":" + d.slice(-4, -2) + ":" + d.slice(-2); }
+function campoTempo(valor, rotulo, vazio, salvar){
+  const i = el("input", {type: "text", inputmode: "numeric", class: "tempo", value: valor ? segParaTxt(valor) : "", placeholder: vazio, "aria-label": rotulo,
+    on: {input: mascaraTempo, change: e => salvar(txtParaSeg(e.target.value))}});
+  return el("label", {class: "tempo-campo"}, el("span", {}, rotulo), i);
+}
 async function salvarVideo(arquivo, mudanca){
   const todos = JSON.parse(JSON.stringify(D.videos || {}));
   todos[arquivo] = Object.assign({tipo: "manual", vezes: 4, som: false}, todos[arquivo] || {}, mudanca);
@@ -1580,25 +1590,35 @@ function renderVideos(){
   const trava = E && E.protegido;
   $("tlVideos").replaceChildren(...(V.length ? V.map(v => {
     const c = Object.assign({tipo: "manual", vezes: 4, som: false}, (D.videos || {})[v.arquivo] || {});
-    const desc = [mb(v.tamanho), c.tipo === "loop" ? "no rodízio da tela padrão" : c.tipo === "vezes"
+    const nome = v.youtube ? v.titulo : semExt(v.arquivo);
+    const trecho = v.youtube && (c.inicio || c.fim) ? "passa de " + segParaTxt(c.inicio || 0) + " até " + (c.fim ? segParaTxt(c.fim) : "o fim") : "";
+    const desc = [v.youtube ? "YouTube, sem som" : mb(v.tamanho), trecho || null, c.tipo === "loop" ? "no rodízio da tela padrão" : c.tipo === "vezes"
       ? (v.horarios.length ? (v.proximos.length ? "próximas: " + v.proximos.join(", ") : "já passou todas hoje") + ` · horários: ${v.horarios.join(", ")}` : "academia fechada hoje")
-      : "passa só quando alguém mandar"].join(" · ");
+      : "passa só quando alguém mandar"].filter(Boolean).join(" · ");
+    const salvarTrecho = (campo, seg) => {
+      const ini = campo === "inicio" ? seg : (c.inicio || 0), fim = campo === "fim" ? seg : (c.fim || 0);
+      if (fim && fim <= ini){ aviso("O fim precisa ser depois do início", true); renderVideos(); return; }
+      salvarVideo(v.arquivo, {[campo]: seg});
+    };
+    const trechoCampos = v.youtube ? [campoTempo(c.inicio, "Começa em", "0:00", s => salvarTrecho("inicio", s)),
+      campoTempo(c.fim, "Termina em", "no fim", s => salvarTrecho("fim", s))] : [];
     const tipo = opcoes(el("select", {"aria-label": "Tipo do vídeo", on: {change: e => salvarVideo(v.arquivo, {tipo: e.target.value})}}), TIPOS_V, c.tipo);
     const vezes = el("input", {type: "number", min: 1, max: 96, value: c.vezes, "aria-label": "Vezes por dia", on: {change: e => salvarVideo(v.arquivo, {vezes: Math.max(1, Math.min(96, +e.target.value || 1))})}});
     const som = opcoes(el("select", {"aria-label": "Som do vídeo", on: {change: e => salvarVideo(v.arquivo, {som: e.target.value === "1"})}}), [["0", "Sem som"], ["1", "Com som"]], c.som ? "1" : "0");
     const cheia = opcoes(el("select", {"aria-label": "Tamanho no telão", on: {change: e => salvarVideo(v.arquivo, {cheia: e.target.value === "1"})}}), [["0", "Na moldura"], ["1", "Tela cheia"]], c.cheia ? "1" : "0");
-    const passar = btn("Passar agora", () => cmd("/api/passo", {tipo: "telao", modo: "video", arquivo: v.arquivo, mudo: !c.som, tela_cheia: !!c.cheia}, "Telão: " + semExt(v.arquivo)), "peq");
+    const passar = btn("Passar agora", () => cmd("/api/passo", {tipo: "telao", modo: "video", arquivo: v.arquivo, mudo: !c.som, tela_cheia: !!c.cheia}, "Telão: " + nome), "peq");
     passar.disabled = trava;
     return el("div", {class: "item vid"},
-      el("div", {}, el("div", {class: "t"}, semExt(v.arquivo), c.som ? el("span", {class: "tag som"}, "com som") : "", c.cheia ? el("span", {class: "tag"}, "tela cheia") : "", c.tipo !== "manual" ? el("span", {class: "tag"}, c.tipo === "loop" ? "loop" : c.vezes + "x por dia") : ""),
+      el("div", {}, el("div", {class: "t"}, nome, v.youtube ? el("span", {class: "tag"}, "YouTube") : "", c.som && !v.youtube ? el("span", {class: "tag som"}, "com som") : "", c.cheia ? el("span", {class: "tag"}, "tela cheia") : "", c.tipo !== "manual" ? el("span", {class: "tag"}, c.tipo === "loop" ? "loop" : c.vezes + "x por dia") : ""),
         el("div", {class: "d"}, desc)),
-      el("div", {class: "ctl"}, tipo, c.tipo === "vezes" ? vezes : null, c.tipo === "vezes" ? el("span", {class: "x"}, "vezes") : null, som, cheia, passar,
-        btn("Apagar", () => apagarVideo(v.arquivo), "peq perigo")));
+      el("div", {class: "ctl"}, tipo, c.tipo === "vezes" ? vezes : null, c.tipo === "vezes" ? el("span", {class: "x"}, "vezes") : null, v.youtube ? null : som, ...trechoCampos, cheia, passar,
+        btn(v.youtube ? "Tirar" : "Apagar", () => apagarVideo(v.arquivo, v.youtube ? v.titulo : ""), "peq perigo")));
   }) : [el("div", {class: "vazio"}, "Nenhum vídeo ainda. Envie o primeiro acima.")]));
 }
-async function apagarVideo(arquivo){
-  if (!confirm(`Apagar o vídeo "${semExt(arquivo)}"?\n\nEle vai para a lixeira do PC da academia (dá para recuperar lá).`)) return;
-  try { await api("/api/videos/apagar", "POST", {arquivo}); aviso("Vídeo apagado"); D = await api("/api/dados"); await carregarMidia(); renderDados(); carregarVideos(); }
+async function apagarVideo(arquivo, tituloYt){
+  if (!confirm(tituloYt ? `Tirar "${tituloYt}" da lista do telão?\n\nPara voltar, é só colar o link de novo.`
+    : `Apagar o vídeo "${semExt(arquivo)}"?\n\nEle vai para a lixeira do PC da academia (dá para recuperar lá).`)) return;
+  try { await api("/api/videos/apagar", "POST", {arquivo}); aviso(tituloYt ? "Tirado da lista" : "Vídeo apagado"); D = await api("/api/dados"); await carregarMidia(); renderDados(); carregarVideos(); }
   catch(e){ aviso(e.message, true); }
 }
 function renderFuncionamento(){
@@ -1623,14 +1643,15 @@ $("yttForm").onsubmit = async e => {
   const url = $("yttUrl").value.trim();
   if (!url){ aviso("Cole o link do vídeo do YouTube", true); return; }
   if (!/(youtube\.com|youtu\.be)\//i.test(url)){ aviso("Esse link não é do YouTube", true); return; }
-  await cmd("/api/passo", {tipo: "telao", modo: "youtube", url, tela_cheia: $("yttCheia").value === "1", mudo: true}, "YouTube no telão, abrindo");
+  const b = $("yttRodar"); b.disabled = true; b.textContent = "Adicionando...";
+  try {
+    const r = await api("/api/videos/youtube", "POST", {url});
+    aviso("Na lista: " + (r.titulo || "vídeo do YouTube"));
+    $("yttUrl").value = "";
+    D = await api("/api/dados"); renderDados(); carregarVideos();
+  } catch(err){ aviso(err.message, true); }
+  finally { b.disabled = false; b.textContent = "Adicionar à lista"; }
 };
-$("yttParar").onclick = () => cmd("/api/passo", {tipo: "telao", modo: "padrao"}, "Telão de volta à tela padrão");
-function renderYtTelao(){
-  const t = E && E.telao, on = !!(t && t.modo === "youtube");
-  $("yttAgora").hidden = !on;
-  if (on) $("yttAgoraTxt").textContent = "No telão agora: " + (t.url || "YouTube") + (t.tela_cheia ? " · tela cheia" : " · na moldura");
-}
 $("tlArquivo").onchange = () => {
   const f = [...$("tlArquivo").files];
   $("tlArqNome").textContent = f.length ? (f.length === 1 ? f[0].name + " · " + mb(f[0].size) : f.length + " vídeos · " + mb(f.reduce((a, x) => a + x.size, 0))) : "Nenhum vídeo escolhido";
@@ -2107,7 +2128,7 @@ $("soVoltar").onclick = () => cmd("/api/executar", {tipo: "cena", id: "normal"},
 
 async function carregarMidia(){ try { M = await api("/api/midia"); } catch(e){} }
 async function atualizar(){
-  try { E = await api("/api/estado"); renderAgora(); renderSorteio(); renderYtTelao(); if ($("aba-telao").classList.contains("on")) $("tlJanela").textContent = E.telao.conectado ? "A janela do telão está aberta e conectada" : "A janela do telão não está aberta"; }
+  try { E = await api("/api/estado"); renderAgora(); renderSorteio(); if ($("aba-telao").classList.contains("on")) $("tlJanela").textContent = E.telao.conectado ? "A janela do telão está aberta e conectada" : "A janela do telão não está aberta"; }
   catch(e){ if (e.message !== "PIN inválido") $("status").textContent = "Sem contato com o OX Show"; }
 }
 async function iniciar(){

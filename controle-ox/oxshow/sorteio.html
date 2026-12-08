@@ -272,9 +272,12 @@ async function saidaSom(){
   const nome = Q.get("saida");
   if (!nome) return;
   try {
-    let ds = await navigator.mediaDevices.enumerateDevices();
-    if (!ds.some((d) => d.label)){ const st = await navigator.mediaDevices.getUserMedia({audio: true}); st.getTracks().forEach((t) => t.stop()); ds = await navigator.mediaDevices.enumerateDevices(); }
-    const d = ds.find((x) => x.kind === "audiooutput" && x.deviceId !== "default" && x.deviceId !== "communications" && x.label.includes(nome));
+    const achar = (ds) => ds.find((x) => x.kind === "audiooutput" && x.deviceId !== "default" && x.deviceId !== "communications" && x.label.includes(nome));
+    let d = achar(await navigator.mediaDevices.enumerateDevices());
+    if (!d){  // lista as saídas com o microfone aberto (o Edge do telão aceita sozinho, mas a permissão não fica)
+      const st = await navigator.mediaDevices.getUserMedia({audio: true});
+      try { d = achar(await navigator.mediaDevices.enumerateDevices()); } finally { st.getTracks().forEach((t) => t.stop()); }
+    }
     if (!d) return;
     saidaId = d.deviceId;
     if (ac && ac.setSinkId && ac.sinkId !== saidaId) await ac.setSinkId(saidaId);

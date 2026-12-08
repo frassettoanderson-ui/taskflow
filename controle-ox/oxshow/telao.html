@@ -134,6 +134,7 @@
   <video id="v1" class="camada" playsinline preload="auto"></video>
   <video id="v2" class="camada" playsinline preload="auto"></video>
   <img id="img" class="camada" alt="">
+  <img id="yti" class="camada" alt="">
   <iframe id="site" class="camada" allow="autoplay; fullscreen; microphone; speaker-selection"></iframe>
 </div>
 <audio id="musica" preload="auto"></audio>
@@ -187,6 +188,8 @@ function aplicarTelao(t){
     const src = SAIDA && /\/sorteio/.test(t.url) ? t.url + (t.url.includes("?") ? "&" : "?") + "saida=" + encodeURIComponent(SAIDA) : t.url;
     $("site").src = src;
     avisar("/telao/erro", {msg: "site aberto: " + src});  // só registro (não é erro)
+  } else if (t.modo === "youtube"){
+    mostrar(null); pararOutros(null);  // fica preto até a imagem do YouTube chegar (ytImagem)
   } else {
     mostrar(null); pararOutros(null);
   }
@@ -441,16 +444,18 @@ async function ajustarSaida(){
   if (!SAIDA || !HTMLMediaElement.prototype.setSinkId) return;
   try {
     if (!saidaId){
-      let ds = await navigator.mediaDevices.enumerateDevices();
-      if (!ds.some(d => d.label)){  // sem permissão os nomes vêm vazios (o OX Show abre o Edge aceitando sozinho)
+      const achar = ds => ds.find(x => x.kind === "audiooutput" && x.deviceId !== "default" && x.deviceId !== "communications" && x.label.includes(SAIDA));
+      let ds = await navigator.mediaDevices.enumerateDevices(), d = achar(ds), mic = false;
+      if (!d){
+        // sem permissão o Edge não mostra as saídas: abre o microfone (o OX Show abre o Edge aceitando sozinho).
+        // Com --use-fake-ui-for-media-stream os nomes já aparecem e isto não roda.
+        mic = true;
         const st = await navigator.mediaDevices.getUserMedia({audio: true});
-        st.getTracks().forEach(t => t.stop());
-        ds = await navigator.mediaDevices.enumerateDevices();
+        try { ds = await navigator.mediaDevices.enumerateDevices(); d = achar(ds); } finally { st.getTracks().forEach(t => t.stop()); }
       }
-      const d = ds.find(x => x.kind === "audiooutput" && x.deviceId !== "default" && x.deviceId !== "communications" && x.label.includes(SAIDA));
-      if (!d){ avisar("/telao/erro", {msg: "saída de som não encontrada: " + SAIDA}); return; }
+      if (!d){ avisar("/telao/erro", {msg: "saída de som não encontrada: " + SAIDA + " (vistas: " + ds.filter(x => x.kind === "audiooutput").map(x => x.label || "?").join(", ") + ")"}); return; }
       saidaId = d.deviceId;
-      avisar("/telao/erro", {msg: "saída de som ok: " + d.label});  // só registro (não é erro)
+      avisar("/telao/erro", {msg: "saída de som ok: " + d.label + (mic ? " (microfone)" : "")});  // só registro (não é erro)
     }
     for (const e of [...videos, audio, $("som")]) if (e.sinkId !== saidaId) await e.setSinkId(saidaId);
   } catch (e){ saidaId = null; avisar("/telao/erro", {msg: "saída de som: " + e.message}); }
@@ -494,6 +499,36 @@ function sincronizarTela(){
   }, 640);
 }
 
+// ---------------- vídeo do YouTube: o OX Show copia os quadros da janela do YouTube (aberta atrás do telão, em tela
+// cheia) e manda aqui como imagens em sequência (/telao/youtube.mjpg). Nada de captura de tela pelo navegador: sem
+// barra "compartilhando", sem moldura branca.
+let ytId = null, ytVigia = null;
+function ytParar(){
+  ytId = null; clearInterval(ytVigia);
+  const i = $("yti"); i.onload = i.onerror = null; i.removeAttribute("src");
+}
+function ytImagem(t){
+  if (!t || t.modo !== "youtube"){
+    // para depois que a próxima camada já entrou (sem piscar preto)
+    if (ytId) setTimeout(() => { const a = estado && estado.telao; if (!a || a.modo !== "youtube") ytParar(); }, 900);
+    return;
+  }
+  if (!t.pronto || ytId === t.id) return;
+  ytParar();
+  ytId = t.id;
+  const i = $("yti"), id = t.id;
+  const entrou = () => { if (ytId === id && i.naturalWidth > 0 && !i.classList.contains("on")){ mostrar(i); pararOutros(i); } };
+  i.onload = entrou;
+  ytVigia = setInterval(entrou, 300);  // o primeiro quadro nem sempre dispara "load"
+  i.onerror = () => {
+    if (ytId !== id) return;
+    ytParar();
+    avisar("/telao/erro", {msg: "imagem do YouTube caiu, tentando de novo"});
+    setTimeout(() => ytImagem(estado && estado.telao), 2000);
+  };
+  i.src = "/telao/youtube.mjpg?id=" + encodeURIComponent(id);
+}
+
 // ---------------- canal com o OX Show (reconecta sozinho)
 let ultimoDado = Date.now();
 function conectar(){
@@ -503,6 +538,7 @@ function conectar(){
     $("aviso").style.display = "none";
     estado = JSON.parse(ev.data);
     sincronizarTela();
+    ytImagem(estado.telao);
     aplicarMusica(estado.musica);
     aplicarSom(estado.som || {});
     aplicarControle(estado.controle || {});
