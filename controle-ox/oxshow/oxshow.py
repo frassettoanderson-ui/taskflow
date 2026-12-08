@@ -1019,10 +1019,12 @@ def abrir_vymber():
             "--disable-session-crashed-bubble", "--noerrdialogs",
             f"--window-size={c['largura']},{c['altura']}", f"--window-position={principal['x'] + 40},{principal['y'] + 40}"]
     VYMBER["p"] = subprocess.Popen(args)
+    VYMBER["restaurando"] = True  # até devolver o volume salvo, não grava o volume da página
     for _ in range(40):
         if vymber_aberto():
             break
         time.sleep(0.25)
+    threading.Thread(target=_vy_volume_restaurar, daemon=True).start()
     registrar("música", "Vymber aberto no OX Show", [])
 
 
@@ -1045,9 +1047,68 @@ def laco_vymber_auto():
                     except Exception:
                         pass
                 registrar("música", "Vymber aberto e tocando (automático)", [])
+            _vy_volume_guardar()
         except Exception:
             log.exception("vymber automático")
         time.sleep(30)
+
+
+# Volume da música: o Vymber abre sempre em 100%. O OX Show guarda o volume em uso (a cada 30 s, só com a
+# música tocando e fora do sorteio) e devolve esse volume quando o Vymber abre de novo (ligar o PC de manhã).
+VOLUME_ARQ = os.path.join(BASE, "volume_musica.json")
+
+
+def _volume_salvo():
+    try:
+        with open(VOLUME_ARQ, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _vy_volume_guardar():
+    if VYMBER.get("restaurando") or SORTEIO_MUSICA["volume"] is not None or not vymber_aberto():
+        return
+    e = _vy_js("(() => { const jp = window.jQuery && jQuery('.player').data('jPlayer'); if (!jp) return null;"
+               " return { v: Math.round(jp.options.volume * 100), tocando: typeof statusPlayer === 'function' && statusPlayer() === 'playing' }; })()")
+    if not e or not e.get("tocando") or e.get("v") is None:
+        return
+    d = _volume_salvo()
+    if d.get("vymber") == e["v"]:
+        return
+    d["vymber"] = e["v"]
+    tmp = VOLUME_ARQ + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(tmp, VOLUME_ARQ)
+
+
+def _vy_volume_restaurar():
+    """Assim que o player do Vymber existir, põe o volume salvo; repete por 30 s porque a página
+    pode voltar o volume para 100% quando começa a tocar."""
+    try:
+        v = _volume_salvo().get("vymber")
+        if v is None:
+            return
+        fim, aplicado = time.time() + 120, None
+        while time.time() < fim:
+            try:
+                atual = _vy_js("(() => { const jp = window.jQuery && jQuery('.player').data('jPlayer');"
+                               " return jp ? Math.round(jp.options.volume * 100) : null; })()")
+                if atual is not None:
+                    if atual != v:
+                        vymber_comando({"tipo": "volume", "volume": v})
+                        log.info("Vymber abriu em %s%%, volume de volta para %s%%", atual, v)
+                    if aplicado is None:
+                        aplicado = time.time()
+                    elif time.time() - aplicado > 30:
+                        return
+            except Exception:
+                pass
+            time.sleep(0.3)
+        log.warning("Vymber: não consegui devolver o volume salvo (%s%%)", v)
+    finally:
+        VYMBER["restaurando"] = False
 
 
 def fechar_vymber():
