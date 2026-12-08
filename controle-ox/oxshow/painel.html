@@ -1612,8 +1612,13 @@ function renderVideos(){
       el("div", {}, el("div", {class: "t"}, nome, v.youtube ? el("span", {class: "tag"}, "YouTube") : "", c.som && !v.youtube ? el("span", {class: "tag som"}, "com som") : "", c.cheia ? el("span", {class: "tag"}, "tela cheia") : "", c.tipo !== "manual" ? el("span", {class: "tag"}, c.tipo === "loop" ? "loop" : c.vezes + "x por dia") : ""),
         el("div", {class: "d"}, desc)),
       el("div", {class: "ctl"}, tipo, c.tipo === "vezes" ? vezes : null, c.tipo === "vezes" ? el("span", {class: "x"}, "vezes") : null, v.youtube ? null : som, ...trechoCampos, cheia, passar,
+        v.youtube ? btn("Duplicar", () => duplicarVideo(v.arquivo), "peq") : null,
         btn(v.youtube ? "Tirar" : "Apagar", () => apagarVideo(v.arquivo, v.youtube ? v.titulo : ""), "peq perigo")));
   }) : [el("div", {class: "vazio"}, "Nenhum vídeo ainda. Envie o primeiro acima.")]));
+}
+async function duplicarVideo(arquivo){
+  try { await api("/api/videos/duplicar", "POST", {arquivo}); aviso("Duplicado: a cópia está logo abaixo, ajuste o trecho e os horários"); D = await api("/api/dados"); renderDados(); carregarVideos(); }
+  catch(e){ aviso(e.message, true); }
 }
 async function apagarVideo(arquivo, tituloYt){
   if (!confirm(tituloYt ? `Tirar "${tituloYt}" da lista do telão?\n\nPara voltar, é só colar o link de novo.`

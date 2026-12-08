@@ -151,6 +151,20 @@ def e_youtube(arquivo):
     return str(arquivo or "").startswith(YT_PREFIXO)
 
 
+def yt_vid(arquivo):
+    """O mesmo vídeo pode estar várias vezes na lista (trechos diferentes): youtube:<id>, youtube:<id>~2, ~3..."""
+    return str(arquivo)[len(YT_PREFIXO):].split("~", 1)[0]
+
+
+def yt_chave_livre(vid):
+    lista = DADOS.get("videos") or {}
+    chave, n = YT_PREFIXO + vid, 1
+    while chave in lista:
+        n += 1
+        chave = f"{YT_PREFIXO}{vid}~{n}"
+    return chave
+
+
 def videos_todos():
     """Vídeos da pasta + vídeos do YouTube da lista (na ordem em que foram adicionados)."""
     return listar("videos", EXT_VIDEO) + [k for k in (DADOS.get("videos") or {}) if e_youtube(k)]
@@ -158,7 +172,7 @@ def videos_todos():
 
 def nome_video(arquivo):
     if e_youtube(arquivo):
-        return video_cfg(arquivo).get("titulo") or "YouTube " + arquivo[len(YT_PREFIXO):]
+        return video_cfg(arquivo).get("titulo") or "YouTube " + yt_vid(arquivo)
     return os.path.splitext(arquivo)[0]
 
 
@@ -166,7 +180,7 @@ def passo_video(arquivo, **extra):
     """O que o telão mostra para um vídeo da lista (arquivo da pasta ou YouTube), com as opções dele."""
     c = video_cfg(arquivo)
     if e_youtube(arquivo):
-        vid = arquivo[len(YT_PREFIXO):]
+        vid = yt_vid(arquivo)
         d = {"modo": "youtube", "video": vid, "url": "https://youtu.be/" + vid, "arquivo": arquivo,
              "titulo": nome_video(arquivo), "mudo": True, "tela_cheia": bool(c.get("cheia")),
              "inicio": int(c.get("inicio") or 0), "fim": int(c.get("fim") or 0)}
@@ -2701,9 +2715,6 @@ def receber_parte(corpo):
 def adicionar_youtube(link):
     """Põe um vídeo do YouTube na lista do telão (título pelo oEmbed público do YouTube, sem chave)."""
     vid = ytt_video_id(link)
-    chave = YT_PREFIXO + vid
-    if chave in (DADOS.get("videos") or {}):
-        raise ValueError("Esse vídeo do YouTube já está na lista")
     titulo = ""
     try:
         q = urlencode({"url": "https://www.youtube.com/watch?v=" + vid, "format": "json"})
@@ -2719,11 +2730,30 @@ def adicionar_youtube(link):
     except Exception as e:
         log.info("YouTube: título de %s não veio (%s)", vid, e)
     with DADOS_LOCK:
+        chave = yt_chave_livre(vid)  # já na lista: entra de novo (outro trecho, outro horário)
         DADOS.setdefault("videos", {})[chave] = {"tipo": "manual", "vezes": 4, "som": False, "cheia": False,
                                                  "titulo": titulo[:120] or "YouTube " + vid, "url": "https://youtu.be/" + vid}
         gravar_json(DADOS_PATH, DADOS)
     log.info("vídeo do YouTube na lista: %s (%s)", vid, titulo)
     return {"ok": True, "arquivo": chave, "titulo": titulo}
+
+
+def duplicar_youtube(arquivo):
+    """Cópia de um vídeo do YouTube da lista, com as mesmas opções, logo abaixo dele (para mudar o trecho/horário)."""
+    with DADOS_LOCK:
+        lista = DADOS.get("videos") or {}
+        if not e_youtube(arquivo) or arquivo not in lista:
+            raise FileNotFoundError("Vídeo não encontrado")
+        chave = yt_chave_livre(yt_vid(arquivo))
+        novo = {}
+        for k, v in lista.items():
+            novo[k] = v
+            if k == arquivo:
+                novo[chave] = json.loads(json.dumps(v))
+        DADOS["videos"] = novo
+        gravar_json(DADOS_PATH, DADOS)
+    log.info("vídeo do YouTube duplicado: %s -> %s", arquivo, chave)
+    return {"ok": True, "arquivo": chave}
 
 
 def apagar_video(arquivo):
@@ -3334,6 +3364,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, receber_parte(corpo))
             elif rota == "/api/videos/youtube":
                 return self._json(200, adicionar_youtube(corpo.get("url", "")))
+            elif rota == "/api/videos/duplicar":
+                return self._json(200, duplicar_youtube(corpo.get("arquivo", "")))
             elif rota == "/api/videos/apagar":
                 apagar_video(corpo.get("arquivo", ""))
             elif rota == "/api/vymber/abrir":
