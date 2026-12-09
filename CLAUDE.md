@@ -29,7 +29,11 @@
 | `dzimba/` | **Academia D'Zimba**: site da academia de Imbituba/SC (mascote rato + verde-limão), feito a partir do Instagram; imagens provisórias | HTML/CSS/JS puro | abrir chat em `dzimba/` |
 | `sonoridade/` | **Sonoridade**: app de estudo de violão/guitarra/baixo com foco em louvor (biblioteca de cifras + VS com click tirando o seu instrumento + exercícios + aulas do Evaldo); uso pessoal + amigos; por enquanto só o plano | proposta: PWA Next/React + Node/Prisma/Postgres | abrir chat em `sonoridade/` |
 | `oxcycle/` | **OXCYCLE**: jogo 3D da sala de spinning da OXFITNESS (telão próprio; sensores ANT+ de cadência e braçadeira cardíaca); por enquanto só a demonstração | Three.js (HTML/JS) + ponte ANT+ (a fazer) | abrir chat em `oxcycle/` |
+| `oxfitness-brasil/` | **OXFITNESS BRASIL**: site da distribuidora MAXPUMP (vitrine + lista de orçamento por WhatsApp; catálogo ao vivo do OX Cloud); ainda não está no ar | HTML/CSS/JS puro + API OX Cloud | abrir chat em `oxfitness-brasil/` |
 | `container-barbearia/` | **Container Barbearia** — site das 3 unidades em Imbituba (Centro com hora marcada; Vila Nova e Nova Brasília por ordem de chegada); v2 "contêiner + colmeia de LED" no ar em containerbarbearia.com.br | HTML/CSS/JS estático + GSAP (gerado por _dev/gerar.py) | abrir chat em `container-barbearia/` |
+| `amt-coffee/` | **A.MT Coffee**: site de marca de café especial (Carmo de Minas); por enquanto só o diagnóstico de branding | a definir | abrir chat em `amt-coffee/` |
+| `jogo-tecnico/` | **Jogo de técnico** (nome provisório): técnico de futebol online com cartas de jogadores, divisões, partidas de hora em hora, pixel art e um programinha para PC que fica num canto da tela (treinos); só ideias por enquanto | navegador (a definir) | abrir chat em `jogo-tecnico/` |
+| `hamburgueria/` | **Hamburgueria**: volta da The Authentic Burguer (do usuário), Imbituba/SC; por enquanto só a pesquisa dos concorrentes | a definir | abrir chat em `hamburgueria/` |
 | `acesso-remoto/` | **HolyTech Remoto** — "AnyDesk próprio": servidor RustDesk na VPS OX Cloud + instalador com servidor embutido | Inno Setup + RustDesk (Docker na VPS) | abrir chat em `acesso-remoto/` |
 
 ## Observações
