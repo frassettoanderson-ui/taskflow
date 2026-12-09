@@ -64,7 +64,7 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
 1. **OX Cloud:** endpoint NO AR (commit 1305d50, push feito). Responde 200 com 218 itens; outra marca → 404.
 2. **VPS:** oxcloud-vps (178.238.226.21).
    - Site em `/var/www/oxfitnessbrasil`.
-   - nginx: `/etc/nginx/sites-available/oxfitnessbrasil`, só porta 80 por enquanto.
+   - nginx: `/etc/nginx/sites-available/oxfitnessbrasil` (HTTPS por certbot, válido até 09/03/2027, renova sozinho).
      - Repassa apenas `location = /api/loja/equipamentos` para `127.0.0.1:8401`.
      - O resto de `/api/` dá 404.
    - Testado pelo IP: catálogo carrega e não há erros.
@@ -81,5 +81,5 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
 
 ## Falta
 - Número do WhatsApp comercial (`WHATS` em `app.js`).
-- A troca do DNS no registro.br, feita pelo usuário, e depois o certbot.
+- (DNS trocado e HTTPS ativo em 09/12/2026; o site está NO AR.)
 - Instagram e CNPJ no rodapé, se o usuário quiser.
