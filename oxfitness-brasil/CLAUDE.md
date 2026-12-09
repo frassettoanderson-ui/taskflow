@@ -19,7 +19,7 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
     - catálogo, filtros por linha, busca e "só pronta entrega";
     - ficha da máquina (`#equipamento/CODIGO` abre direto);
     - lista de orçamento (localStorage `oxbr-lista`) → WhatsApp.
-    - **`WHATS` = número do comercial, ainda VAZIO**: o usuário precisa informar.
+    - `WHATS` = WhatsApp do comercial (41) 97400-7299.
   - `assets/img/`: logos, `maq-*.webp` (recortes das máquinas para o palco, feitos com rembg), `og.jpg`, favicon (o escudo da manutenção).
 - `_dev/`:
   - `servidor.py`: servidor local na porta 3071 (launch "oxfitness-brasil"); serve `site/` e responde `/api/loja/equipamentos` a partir de `equipamentos.json`, que é uma cópia do retorno do OX Cloud.
@@ -80,6 +80,6 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
 4. **HTTPS:** depois que o DNS propagar, rodar `certbot --nginx -d oxfitnessbrasil.com.br -d www.oxfitnessbrasil.com.br --redirect`.
 
 ## Falta
-- Número do WhatsApp comercial (`WHATS` em `app.js`).
+
 - (DNS trocado e HTTPS ativo em 09/12/2026; o site está NO AR.)
 - Instagram e CNPJ no rodapé, se o usuário quiser.

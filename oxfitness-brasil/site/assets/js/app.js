@@ -4,7 +4,7 @@
 
   // ── configuração ──
   const API = "/api/loja/equipamentos?marca=MAXPUMP";
-  const WHATS = ""; // WhatsApp do comercial, só números com DDI (ex.: 5548999999999)
+  const WHATS = "5541974007299"; // WhatsApp do comercial, (41) 97400-7299
   const POR_PAGINA = 24;
   const CHAVE_LISTA = "oxbr-lista";
 
