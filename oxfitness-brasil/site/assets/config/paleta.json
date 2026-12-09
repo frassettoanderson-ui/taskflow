@@ -1,0 +1,508 @@
+{
+"tinta": [
+{
+"nome": "GLOSSY RED",
+"hex": "#83140f",
+"img": "/assets/cores/glossy-red.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "INDOOR RED",
+"hex": "#83140f",
+"img": "/assets/cores/indoor-red.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "RED MATT WRINKLE",
+"hex": "#6e1618",
+"img": "/assets/cores/red-matt-wrinkle.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "STRAWBERRY RED WRINKLE",
+"hex": "#c11c2d",
+"img": "/assets/cores/strawberry-red-wrinkle.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "CORAL RED WRINKLE",
+"hex": "#c03b3e",
+"img": "/assets/cores/coral-red-wrinkle.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "GOLDEN FLASHY RED",
+"hex": "#9c0a07",
+"img": "/assets/cores/golden-flashy-red.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "SILVER FLASHY RED",
+"hex": "#5b0e12",
+"img": "/assets/cores/silver-flashy-red.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "SHINY CORAL RED",
+"hex": "#620808",
+"img": "/assets/cores/shiny-coral-red.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "RED WRINKLE",
+"hex": "#7d151f",
+"img": "/assets/cores/red-wrinkle.webp",
+"grupo": "Vermelhos"
+},
+{
+"nome": "GLOSSY BLUE",
+"hex": "#004191",
+"img": "/assets/cores/glossy-blue.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "INDOOR BLUE",
+"hex": "#1d78c7",
+"img": "/assets/cores/indoor-blue.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "OUTDOOR BLUE",
+"hex": "#182a81",
+"img": "/assets/cores/outdoor-blue.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "SAPPHIRE BLUE SAND",
+"hex": "#1d3f9e",
+"img": "/assets/cores/sapphire-blue-sand.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "BLUE MATT WRINKLE",
+"hex": "#182042",
+"img": "/assets/cores/blue-matt-wrinkle.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "DARK BLUE MATT WRINKLE",
+"hex": "#151822",
+"img": "/assets/cores/dark-blue-matt-wrinkle.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "DARK BLUE ORANGE PEEL",
+"hex": "#0f162c",
+"img": "/assets/cores/dark-blue-orange-peel.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "SHINY ULTRAMARINE BLUE",
+"hex": "#021a57",
+"img": "/assets/cores/shiny-ultramarine-blue.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "CAPRI BLUE WRINKLE",
+"hex": "#2f3991",
+"img": "/assets/cores/capri-blue-wrinkle.webp",
+"grupo": "Azuis"
+},
+{
+"nome": "OUTDOOR YELLOW",
+"hex": "#e5c832",
+"img": "/assets/cores/outdoor-yellow.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "YELLOW",
+"hex": "#e5d40a",
+"img": "/assets/cores/yellow.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "COPPER-LIKE CLEAR YELLOW",
+"hex": "#ad9302",
+"img": "/assets/cores/copper-like-clear-yellow.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "YELLOW MATT WRINKLE",
+"hex": "#f0d639",
+"img": "/assets/cores/yellow-matt-wrinkle.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "GLOSSY ORANGE (GREEN SWATCH)",
+"hex": "#082618",
+"img": "/assets/cores/glossy-orange-green-swatch.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "FLUORESCENT GREEN",
+"hex": "#5bbe4d",
+"img": "/assets/cores/fluorescent-green.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "GREEN MATT WRINKLE",
+"hex": "#22780b",
+"img": "/assets/cores/green-matt-wrinkle.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "GREEN WRINKLE",
+"hex": "#185a48",
+"img": "/assets/cores/green-wrinkle.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "GLOSSY ORANGE",
+"hex": "#c84201",
+"img": "/assets/cores/glossy-orange.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "ORANGE",
+"hex": "#c44f21",
+"img": "/assets/cores/orange.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "ORANGE SAND",
+"hex": "#ef5d12",
+"img": "/assets/cores/orange-sand.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "ORANGE WRINKLE",
+"hex": "#e5560a",
+"img": "/assets/cores/orange-wrinkle.webp",
+"grupo": "Amarelos, verdes e laranjas"
+},
+{
+"nome": "GLOSSY WHITE",
+"hex": "#ded8d3",
+"img": "/assets/cores/glossy-white.webp",
+"grupo": "Brancos"
+},
+{
+"nome": "WHITE LOW GLOSS",
+"hex": "#d7dacf",
+"img": "/assets/cores/white-low-gloss.webp",
+"grupo": "Brancos"
+},
+{
+"nome": "MATT WHITE",
+"hex": "#d2d3ce",
+"img": "/assets/cores/matt-white.webp",
+"grupo": "Brancos"
+},
+{
+"nome": "WHITE SAND",
+"hex": "#d8e1da",
+"img": "/assets/cores/white-sand.webp",
+"grupo": "Brancos"
+},
+{
+"nome": "WHITE MATT WRINKLE",
+"hex": "#e0e3e6",
+"img": "/assets/cores/white-matt-wrinkle.webp",
+"grupo": "Brancos"
+},
+{
+"nome": "WHITE AND GREY WRINKLE",
+"hex": "#c3c5c4",
+"img": "/assets/cores/white-and-grey-wrinkle.webp",
+"grupo": "Brancos"
+},
+{
+"nome": "GLOSSY BLACK",
+"hex": "#000000",
+"img": "/assets/cores/glossy-black.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "BLACK",
+"hex": "#1a1a1a",
+"img": "/assets/cores/black.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "MATT BLACK",
+"hex": "#121313",
+"img": "/assets/cores/matt-black.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "BLACK SAND",
+"hex": "#191b1d",
+"img": "/assets/cores/black-sand.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "BLACK SAND-L-PA-NJI",
+"hex": "#161616",
+"img": "/assets/cores/black-sand-l-pa-nji.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "LIGHT BLACK MATT WRINKLE",
+"hex": "#171918",
+"img": "/assets/cores/light-black-matt-wrinkle.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "DARK GREY MATT WRINKLE",
+"hex": "#1f201d",
+"img": "/assets/cores/dark-grey-matt-wrinkle.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "BLACK ORANGE PEEL",
+"hex": "#050907",
+"img": "/assets/cores/black-orange-peel.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "STARRY SKY",
+"hex": "#08090b",
+"img": "/assets/cores/starry-sky.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "SHINY BLACK",
+"hex": "#313132",
+"img": "/assets/cores/shiny-black.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "BLACK WRINKLE",
+"hex": "#151515",
+"img": "/assets/cores/black-wrinkle.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "BLACK MATT WRINKLE",
+"hex": "#0e100f",
+"img": "/assets/cores/black-matt-wrinkle.webp",
+"grupo": "Pretos"
+},
+{
+"nome": "DARK GREY SAND",
+"hex": "#262623",
+"img": "/assets/cores/dark-grey-sand.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "LIGHT GREY MATT WRINKLE",
+"hex": "#878a83",
+"img": "/assets/cores/light-grey-matt-wrinkle.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "GREY MATT WRINKLE",
+"hex": "#353835",
+"img": "/assets/cores/grey-matt-wrinkle.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "BLACK AND GREY WRINKLE",
+"hex": "#292a28",
+"img": "/assets/cores/black-and-grey-wrinkle.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "GREY WRINKLE",
+"hex": "#4b514b",
+"img": "/assets/cores/grey-wrinkle.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "MOIRE DARK GREY",
+"hex": "#242423",
+"img": "/assets/cores/moire-dark-grey.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "GREY SILVER",
+"hex": "#9ea39f",
+"img": "/assets/cores/grey-silver.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "OUTDOOR GREY WRINKLE",
+"hex": "#b2b3ac",
+"img": "/assets/cores/outdoor-grey-wrinkle.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "CHAMPAGNE GREY",
+"hex": "#3b3c3a",
+"img": "/assets/cores/champagne-grey.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "GREY FLASHY SILVER",
+"hex": "#373d41",
+"img": "/assets/cores/grey-flashy-silver.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "COOL GRAY 11C",
+"hex": "#353835",
+"img": "/assets/cores/cool-gray-11c.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "COFFEE SAND",
+"hex": "#2e2a21",
+"img": "/assets/cores/coffee-sand.webp",
+"grupo": "Cinzas"
+},
+{
+"nome": "SILVER MATT WRINKLE",
+"hex": "#8b8e88",
+"img": "/assets/cores/silver-matt-wrinkle.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "SILVER HAMMER WRINKLE",
+"hex": "#363936",
+"img": "/assets/cores/silver-hammer-wrinkle.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "LIGHT SILVER HAMMER WRINKLE",
+"hex": "#666966",
+"img": "/assets/cores/light-silver-hammer-wrinkle.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "ELECTROPLATING SILVER",
+"hex": "#b8b9bd",
+"img": "/assets/cores/electroplating-silver.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "DARK SILVER",
+"hex": "#525552",
+"img": "/assets/cores/dark-silver.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "LIGHT SILVER",
+"hex": "#8e908d",
+"img": "/assets/cores/light-silver.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "FLASHY SILVER",
+"hex": "#b2b2b2",
+"img": "/assets/cores/flashy-silver.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "LIGHT FLASHY SILVER",
+"hex": "#808582",
+"img": "/assets/cores/light-flashy-silver.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "DARK FLASHY SILVER",
+"hex": "#61635f",
+"img": "/assets/cores/dark-flashy-silver.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "BRIGHT SILVER",
+"hex": "#d3d4cf",
+"img": "/assets/cores/bright-silver.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "CHANMPAGNE MATT WRINKLE",
+"hex": "#978e85",
+"img": "/assets/cores/chanmpagne-matt-wrinkle.webp",
+"grupo": "Pratas"
+},
+{
+"nome": "GLOSSY YELLOW",
+"hex": "#a67401",
+"img": "/assets/cores/glossy-yellow.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "BRASS",
+"hex": "#9e894d",
+"img": "/assets/cores/brass.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "BLACK AND BRASS WRINKLE",
+"hex": "#332920",
+"img": "/assets/cores/black-and-brass-wrinkle.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "ROSE GOLD",
+"hex": "#a8917b",
+"img": "/assets/cores/rose-gold.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "PINK",
+"hex": "#e2699c",
+"img": "/assets/cores/pink.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "CLEAR PINK",
+"hex": "#eaebf1",
+"img": "/assets/cores/clear-pink.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "ROSE PINK",
+"hex": "#a8918b",
+"img": "/assets/cores/rose-pink.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "GLOSSY PURPLE",
+"hex": "#1d0e29",
+"img": "/assets/cores/glossy-purple.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "PURPLE MATT WRINKLE",
+"hex": "#512341",
+"img": "/assets/cores/purple-matt-wrinkle.webp",
+"grupo": "Dourados, rosas e roxos"
+},
+{
+"nome": "CLARET MATT WRINKLE",
+"hex": "#341e22",
+"img": "/assets/cores/claret-matt-wrinkle.webp",
+"grupo": "Dourados, rosas e roxos"
+}
+],
+"estofado": [
+{
+"nome": "Preto",
+"hex": "#1d1d1f"
+},
+{
+"nome": "Vermelho",
+"hex": "#7d1216"
+},
+{
+"nome": "Cinza",
+"hex": "#5f6062"
+},
+{
+"nome": "Azul royal",
+"hex": "#141c8c"
+}
+]
+}

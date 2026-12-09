@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Personalize sua máquina | OXFITNESS BRASIL</title>
+<meta name="description" content="Escolha as cores da estrutura, das partes móveis e do estofado do seu equipamento MAXPUMP e veja o resultado na hora.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anybody:ital,wdth,wght@0,50..150,400..900;1,50..150,400..900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/site.css?v=3">
+<link rel="stylesheet" href="/assets/css/configurador.css?v=2">
+</head>
+<body class="pg-config">
+
+<header class="topo">
+  <a class="topo-logo" href="/" aria-label="OXFITNESS BRASIL, início"><img src="/assets/img/logo-oxfitness-brasil.png" alt="OXFITNESS BRASIL" width="900" height="216"></a>
+  <nav class="topo-nav" aria-label="Seções">
+    <a href="/#linhas">Linhas</a>
+    <a href="/#equipamentos">Equipamentos</a>
+    <a href="/#como-comprar">Como comprar</a>
+  </nav>
+  <a class="btn-lista" href="/#lista"><span>Orçamento</span><b class="lista-n" data-lista-n>0</b></a>
+</header>
+
+<main class="cfg">
+  <div class="cfg-cab">
+    <h1>Personalize a sua máquina</h1>
+    <p>Escolha a cor da estrutura, das partes móveis e do estofado. A prévia muda na hora.</p>
+  </div>
+
+  <div class="cfg-maquinas" data-maquinas role="tablist" aria-label="Escolha a máquina"></div>
+
+  <div class="cfg-corpo">
+    <section class="cfg-palco" aria-label="Prévia">
+      <canvas data-canvas width="1000" height="1000" aria-label="Prévia da máquina com as cores escolhidas"></canvas>
+      <p class="cfg-carregando" data-carregando>Carregando a máquina…</p>
+      <div class="cfg-resumo" data-resumo></div>
+      <p class="cfg-nota">Prévia ilustrativa. A cor final segue a cartela física do fabricante; acabamentos texturizados (wrinkle, sand) aparecem lisos na tela.</p>
+    </section>
+
+    <section class="cfg-painel" aria-label="Cores">
+      <div class="cfg-partes" role="tablist" aria-label="Parte da máquina" data-partes></div>
+      <div class="cfg-escolha" data-escolha></div>
+      <div class="cfg-cores" data-cores></div>
+      <div class="cfg-acoes">
+        <button class="btn btn-red btn-cheio" type="button" data-add-config><span>Adicionar ao orçamento</span></button>
+        <div class="cfg-acoes-2">
+          <button class="btn btn-linha-esc" type="button" data-restaurar><span>Cores originais</span></button>
+          <button class="btn btn-linha-esc" type="button" data-whats-config><span>Perguntar no WhatsApp</span></button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="aviso" data-aviso role="status" aria-live="polite"></div>
+
+<script src="/assets/js/configurador.js?v=1" defer></script>
+</body>
+</html>

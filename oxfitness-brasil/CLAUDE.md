@@ -79,7 +79,17 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
    - Antes da troca, o A aponta para a HostGator (WordPress antigo + tela de manutenção).
 4. **HTTPS:** depois que o DNS propagar, rodar `certbot --nginx -d oxfitnessbrasil.com.br -d www.oxfitnessbrasil.com.br --redirect`.
 
+## Configurador de cores (`/personalizar/`), AMOSTRA de 09/12/2026
+- Pedido do usuário: o cliente personaliza a máquina e vê o resultado na hora. Começou com 3 máquinas para aprovação: A7066, A7075, A7086 (`MAQUINAS` em `assets/js/configurador.js`).
+- **Endereço fora do menu**: `oxfitnessbrasil.com.br/personalizar/` (noindex). Ainda não tem link no site; só ligar depois que o usuário aprovar.
+- **Partes**: estrutura e partes móveis usam a cartela de 81 tintas MAXPUMP (a mesma do OX Cloud, `paleta-maxpump.json` tirado de `oxpro_fornecedores.cores`; amostras em `site/assets/cores/`). Estofado usa as 4 do site do fabricante (preto, vermelho, cinza, azul royal).
+- **Como pinta**: cada máquina tem `assets/config/<COD>.webp` (foto) e `<COD>-mask.png` (R = partes móveis, G = estrutura, B = estofado). O JS repinta só os pixels da máscara mantendo a luz da foto (sombra escurece a cor, reflexo clareia). Cromado, torre de placas, pegadores, plataformas e logos brancos não mudam.
+- **Gerar a máscara de uma máquina nova**: `_dev/segmentar.py COD` (rembg com SAM, roda local, de graça). Partes móveis saem sozinhas pelo vermelho; estofado e peças que não pintam precisam de pontos clicados na foto, em `_dev/config/pontos.json`. Confere em `_dev/config/<COD>-confere.jpg`. Prancha de conferência: `_dev/prancha.py saida.jpg`.
+- Item personalizado entra na lista de orçamento com o campo `cores` e sai assim no WhatsApp: `• 1× A7086 · Iso Incline Chest Press` + linha `Estrutura: … · Partes móveis: … · Estofado: …`.
+- Levantamento do site do fornecedor: `docs/maxpumpsport-levantamento.md` (não tem regras de personalização por escrito, só as cartelas).
+
 ## Falta
 
 - (DNS trocado e HTTPS ativo em 09/12/2026; o site está NO AR.)
 - Instagram e CNPJ no rodapé, se o usuário quiser.
+- Configurador: aprovação da amostra → máscaras das outras máquinas (pontos por máquina) → link no menu e na ficha.

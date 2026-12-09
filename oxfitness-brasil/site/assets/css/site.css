@@ -301,3 +301,4 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); backdrop-filter: blur(3px); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
 .btn-cheio { width: calc(100% - 12px); margin-inline: auto; }
 @media (max-width: 720px) { .br-d { display: none; } }
+.li-cores { color: var(--mut) !important; font-family: var(--body) !important; font-size: 12px !important; }

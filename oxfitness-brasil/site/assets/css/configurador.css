@@ -1,0 +1,61 @@
+/* Configurador de cores (página /personalizar/) */
+.pg-config { background: var(--paper); }
+.cfg { padding: calc(var(--topo) + 40px) var(--pad) 70px; max-width: 1440px; margin: 0 auto; }
+.cfg-cab { text-align: center; max-width: 760px; margin: 0 auto 28px; }
+.cfg-cab h1 { font-size: clamp(38px, 6vw, 76px); }
+.cfg-cab p { margin-top: 12px; color: var(--mut); font-size: 17px; }
+
+.cfg-maquinas { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; }
+.cfg-maq { display: flex; align-items: center; gap: 12px; padding: 6px 18px 6px 6px; border: 1px solid var(--line); background: #fff; text-align: left; transition: border-color .2s; }
+.cfg-maq img { width: 64px; height: 64px; object-fit: contain; background: var(--studio); mix-blend-mode: multiply; }
+.cfg-maq span { display: flex; flex-direction: column; font-weight: 600; font-size: 15px; line-height: 1.2; }
+.cfg-maq small { font-family: var(--mono); font-weight: 400; font-size: 11px; color: var(--steel); letter-spacing: .1em; }
+.cfg-maq:hover { border-color: var(--ink); }
+.cfg-maq[aria-selected="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+
+.cfg-corpo { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(340px, .85fr); gap: 22px; align-items: start; }
+.cfg-palco { position: sticky; top: calc(var(--topo) + 14px); background: linear-gradient(#f9f9f9, #e9e9e9); display: flex; flex-direction: column; align-items: center; padding-bottom: 20px; }
+.cfg-palco canvas { width: 100%; height: auto; aspect-ratio: 1; display: block; }
+.cfg-carregando { position: absolute; top: 45%; left: 0; right: 0; text-align: center; font-family: var(--mono); font-size: 13px; color: var(--mut); }
+.cfg-resumo { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: -10px; }
+.cfg-resumo h2 { font-size: clamp(28px, 3vw, 40px); }
+.cfg-resumo p { color: var(--mut); font-size: 14px; }
+.cfg-nota { margin: 12px 20px 0; text-align: center; font-size: 12px; color: var(--steel); max-width: 60ch; }
+
+.cfg-painel { background: #fff; border: 1px solid var(--line); display: flex; flex-direction: column; max-height: calc(100vh - var(--topo) - 28px); position: sticky; top: calc(var(--topo) + 14px); }
+.cfg-partes { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
+.cfg-parte { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 14px 6px 12px; border: 0; background: #fff; text-align: center; border-bottom: 3px solid transparent; }
+.cfg-parte + .cfg-parte { border-left: 1px solid var(--line); }
+.cfg-parte i { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+.cfg-parte b { font-size: 14px; }
+.cfg-parte small { font-size: 11px; color: var(--mut); line-height: 1.2; max-width: 16ch; }
+.cfg-parte[aria-selected="true"] { border-bottom-color: var(--red); background: var(--paper); }
+.cfg-escolha { display: flex; flex-direction: column; align-items: center; padding: 14px 10px 6px; text-align: center; }
+.cfg-escolha span { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--steel); }
+.cfg-escolha b { font-family: var(--disp); font-style: italic; font-weight: 850; font-variation-settings: "wdth" 75; font-size: 26px; text-transform: uppercase; line-height: 1.1; }
+.cfg-cores { overflow-y: auto; padding: 4px 16px 16px; flex: 1; min-height: 200px; }
+.cfg-grupo { margin-top: 12px; }
+.cfg-grupo h3 { font-family: var(--mono); font-style: normal; font-weight: 500; font-size: 11px; letter-spacing: .14em; color: var(--steel); text-align: center; margin-bottom: 8px; font-variation-settings: normal; }
+.cfg-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.cfg-grade-grande { grid-template-columns: repeat(2, 1fr); }
+.cfg-cor { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 4px; border: 1px solid var(--line); background: #fff; text-align: center; transition: border-color .15s; }
+.cfg-cor img, .cfg-cor i { display: block; width: 100%; height: 34px; object-fit: cover; }
+.cfg-grade-grande .cfg-cor i { height: 56px; }
+.cfg-cor span { font-size: 10.5px; line-height: 1.15; color: var(--txt); min-height: 2.3em; display: flex; align-items: center; justify-content: center; }
+.cfg-cor:hover { border-color: var(--ink); }
+.cfg-cor.on { border-color: var(--red); box-shadow: inset 0 0 0 2px var(--red); }
+.cfg-acoes { padding: 14px 16px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.cfg-acoes-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cfg-acoes-2 .btn { min-height: 44px; font-size: 14px; padding: 0 10px; }
+
+@media (max-width: 960px) {
+  .cfg-corpo { grid-template-columns: 1fr; }
+  .cfg-palco { position: sticky; top: var(--topo); z-index: 5; padding-bottom: 6px; }
+  .cfg-palco canvas { max-height: 42vh; width: auto; max-width: 100%; }
+  .cfg-resumo, .cfg-nota { display: none; }
+  .cfg-painel { position: static; max-height: none; }
+  .cfg-maquinas { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; margin: 0 calc(var(--pad) * -1) 18px; padding: 0 var(--pad) 4px; scrollbar-width: none; }
+  .cfg-maq { padding-right: 10px; flex: 0 0 auto; }
+  .cfg-maq img { width: 48px; height: 48px; }
+  .cfg-maq span { font-size: 13px; }
+}

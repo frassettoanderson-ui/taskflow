@@ -100,7 +100,7 @@
   try { lista = JSON.parse(localStorage.getItem(CHAVE_LISTA) || "[]").filter((x) => x && x.codigo && x.qtd > 0); } catch { lista = []; }
 
   // ── lista de orçamento ──
-  const naLista = (c) => lista.find((x) => x.codigo === c);
+  const naLista = (c) => lista.find((x) => x.codigo === c && !x.cores); // item sem personalização
   function salvarLista() {
     localStorage.setItem(CHAVE_LISTA, JSON.stringify(lista));
     const total = lista.reduce((s, x) => s + x.qtd, 0);
@@ -114,7 +114,7 @@
     b.setAttribute("aria-pressed", String(dentro));
   }
   function alternar(codigo) {
-    const i = lista.findIndex((x) => x.codigo === codigo);
+    const i = lista.findIndex((x) => x.codigo === codigo && !x.cores);
     if (i >= 0) { lista.splice(i, 1); avisar("Removido da lista"); }
     else {
       lista.push({ codigo, qtd: 1 });
@@ -130,13 +130,13 @@
       box.innerHTML = `<p class="lista-vazia">Sua lista está vazia. Escolha as máquinas no catálogo e toque em <b>+ Orçamento</b>.</p>`;
       return;
     }
-    box.innerHTML = lista.map((x) => {
-      const p = porCodigo.get(x.codigo) || { nome: x.codigo, codigo: x.codigo };
+    box.innerHTML = lista.map((x, i) => {
+      const p = porCodigo.get(x.codigo) || { nome: x.nome || x.codigo, codigo: x.codigo };
       return `<div class="li">
         ${p.imagem ? `<img src="${esc(p.imagem)}" alt="" loading="lazy">` : "<span></span>"}
-        <div class="li-nome">${esc(p.nome)}<small>${esc(p.codigo)}</small></div>
+        <div class="li-nome">${esc(p.nome)}<small>${esc(p.codigo)}</small>${x.cores ? `<small class="li-cores">${esc(x.cores)}</small>` : ""}</div>
         <div class="qtd" role="group" aria-label="Quantidade de ${esc(p.nome)}">
-          <button type="button" data-menos="${esc(x.codigo)}" aria-label="Diminuir">−</button><span>${x.qtd}</span><button type="button" data-mais1="${esc(x.codigo)}" aria-label="Aumentar">+</button>
+          <button type="button" data-menos="${i}" aria-label="Diminuir">−</button><span>${x.qtd}</span><button type="button" data-mais1="${i}" aria-label="Aumentar">+</button>
         </div></div>`;
     }).join("");
   }
@@ -243,7 +243,8 @@
     const f = Object.fromEntries(new FormData(form));
     const lin = lista.map((x) => {
       const p = porCodigo.get(x.codigo);
-      return `• ${x.qtd}× ${x.codigo}${p ? ` · ${p.nome}` : ""}`;
+      return `• ${x.qtd}× ${x.codigo}${p ? ` · ${p.nome}` : ""}${x.cores ? `
+   ${x.cores}` : ""}`;
     });
     return [
       "Olá! Quero um orçamento de equipamentos MAXPUMP (site OXFITNESS BRASIL).",
@@ -274,10 +275,10 @@
     if (t.dataset.linha) { escolherLinha(t.dataset.linha); return; }
     if (t.dataset.irLinha) { escolherLinha(t.dataset.irLinha); return; }
     if (t.hasAttribute("data-mais")) { filtro.mostrar += POR_PAGINA; renderCatalogo(); return; }
-    if (t.dataset.menos || t.dataset.mais1) {
-      const x = naLista(t.dataset.menos || t.dataset.mais1);
+    if (t.dataset.menos !== undefined || t.dataset.mais1 !== undefined) {
+      const x = lista[Number(t.dataset.menos ?? t.dataset.mais1)];
       if (!x) return;
-      x.qtd += t.dataset.mais1 ? 1 : -1;
+      x.qtd += t.dataset.mais1 !== undefined ? 1 : -1;
       if (x.qtd <= 0) lista = lista.filter((y) => y !== x);
       salvarLista(); renderLista();
     }
@@ -309,6 +310,7 @@
       // itens que saíram do catálogo deixam a lista
       lista = lista.filter((x) => porCodigo.has(x.codigo)); salvarLista();
       renderLinhas(); renderChips(); renderCatalogo(); hashFicha();
+      if (location.hash === "#lista") { history.replaceState(null, "", location.pathname); abrirLista(); }
     })
     .catch(() => { $("[data-cat-info]").textContent = "Não foi possível carregar o catálogo agora. Tente de novo em instantes ou fale com a gente no WhatsApp."; });
 })();
