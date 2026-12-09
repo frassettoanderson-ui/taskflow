@@ -60,18 +60,26 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
 - **Fotos reais:** só a fachada (foto 264, com o letreiro MAXPUMP).
   - As fotos internas da academia mostram Panatta e OxPro, então NÃO usar como MaxPump.
 
-## Publicação (planejada; NADA no ar ainda)
-1. **VPS:** oxcloud-vps (178.238.226.21).
-   - Site estático em `/var/www/oxfitnessbrasil`.
-   - nginx repassa `/api/loja/equipamentos` para `127.0.0.1:8401`, como no raniandark.
-2. **OX Cloud:** subir o endpoint (`docker compose up -d --build api`).
-3. **DNS:** é o do **registro.br** (b/c.sec.dns.br).
-   - O usuário troca o registro A de `@` e de `www` para 178.238.226.21.
+## Publicação (09/12/2026)
+1. **OX Cloud:** endpoint NO AR (commit 1305d50, push feito). Responde 200 com 218 itens; outra marca → 404.
+2. **VPS:** oxcloud-vps (178.238.226.21).
+   - Site em `/var/www/oxfitnessbrasil`.
+   - nginx: `/etc/nginx/sites-available/oxfitnessbrasil`, só porta 80 por enquanto.
+     - Repassa apenas `location = /api/loja/equipamentos` para `127.0.0.1:8401`.
+     - O resto de `/api/` dá 404.
+   - Testado pelo IP: catálogo carrega e não há erros.
+   - **Atualizar o site:**
+     - empacotar com `tar czf ../../oxbr-site.tgz -C site .`, rodando de dentro de `oxfitness-brasil/`;
+     - copiar com scp para a VPS;
+     - na VPS, `tar xzf ... -C /var/www/oxfitnessbrasil`;
+     - trocar o `?v=` do css/js no `index.html`.
+3. **DNS:** é o do **registro.br** (b/c.sec.dns.br) e é o usuário quem troca.
+   - Registro A de `@` e de `www` para 178.238.226.21.
    - O MX é Google (smtp.google.com) e não deve ser mexido.
-   - Hoje o A aponta para a HostGator (WordPress antigo + tela de manutenção).
-4. **HTTPS:** depois que o DNS propagar, `certbot --nginx -d oxfitnessbrasil.com.br -d www.oxfitnessbrasil.com.br`.
+   - Antes da troca, o A aponta para a HostGator (WordPress antigo + tela de manutenção).
+4. **HTTPS:** depois que o DNS propagar, rodar `certbot --nginx -d oxfitnessbrasil.com.br -d www.oxfitnessbrasil.com.br --redirect`.
 
 ## Falta
 - Número do WhatsApp comercial (`WHATS` em `app.js`).
-- O "sobe" do usuário e a troca do DNS no registro.br.
+- A troca do DNS no registro.br, feita pelo usuário, e depois o certbot.
 - Instagram e CNPJ no rodapé, se o usuário quiser.
