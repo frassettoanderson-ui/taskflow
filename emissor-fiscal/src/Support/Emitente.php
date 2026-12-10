@@ -48,6 +48,8 @@ final class Emitente
         // NFS-e Nacional por procuração: CPF/CNPJ do procurador (contabilidade) cujo certificado assina
         // a DPS e faz o mTLS (ver Support/Procuradores). Vazio = certificado do próprio emitente.
         public readonly string $nfseProcurador = '',
+        // DANFE/DANFCE com o nome fantasia em destaque e a razão social abaixo (opcional, por emitente).
+        public readonly bool $danfeFantasia = false,
     ) {}
 
     /** Ambiente efetivo deste emitente (o próprio, ou o global quando não definido). */
@@ -99,6 +101,7 @@ final class Emitente
             ipmSubdominio:  (string) ($d['ipm_subdominio'] ?? ''),
             ambiente:       (int) ($d['ambiente'] ?? 0),
             nfseProcurador: preg_replace('/\D/', '', (string) ($d['nfse_procurador'] ?? '')),
+            danfeFantasia:  !empty($d['danfe_fantasia']),
         );
     }
 

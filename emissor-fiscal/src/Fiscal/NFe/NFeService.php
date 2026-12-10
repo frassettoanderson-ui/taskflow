@@ -10,6 +10,7 @@ use App\Support\Emitente;
 use App\Support\XmlStore;
 use NFePHP\NFe\Tools;
 use NFePHP\NFe\Complements;
+use App\Fiscal\Danfe\DanfeComFantasia;
 use NFePHP\DA\NFe\Danfe;
 
 /**
@@ -154,7 +155,8 @@ final class NFeService
         if ($xml === null) {
             throw new \RuntimeException("XML autorizado não encontrado para a chave {$chave}.");
         }
-        $pdf = (new Danfe($xml))->render();
+        $pdf = ($this->emitente->danfeFantasia && $this->emitente->fantasia !== ''
+            ? new DanfeComFantasia($xml) : new Danfe($xml))->render();
         $dir = "{$this->root}/storage/pdf/" . preg_replace('/\D/', '', $this->emitente->cnpj);
         if (!is_dir($dir)) {
             mkdir($dir, 0770, true);

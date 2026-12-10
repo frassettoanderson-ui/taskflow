@@ -76,6 +76,8 @@ final class EmitenteAdminService
             'ambiente' => in_array((int) ($d['ambiente'] ?? 0), [1, 2], true) ? (int) $d['ambiente'] : null,
             // NFS-e por procuração (certificado da contabilidade); ausente = volta ao certificado próprio
             'nfse_procurador' => preg_replace('/\D/', '', (string) ($d['nfse_procurador'] ?? '')),
+            // DANFE com nome fantasia em destaque: só quem manda true liga (quem não manda fica no padrão)
+            'danfe_fantasia' => !empty($d['danfe_fantasia']) ? true : null,
         ], fn ($v) => $v !== '' && $v !== null);
 
         // preserva cert_password/csc/ambiente/dados IPM antigos se não vieram agora (update parcial)
