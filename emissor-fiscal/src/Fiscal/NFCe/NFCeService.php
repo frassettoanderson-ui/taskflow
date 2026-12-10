@@ -44,7 +44,10 @@ final class NFCeService
      */
     public function emitir(array $payload): array
     {
-        $numero = $this->contador->proximo($this->emitente->cnpj, '65', $this->emitente->nfceSerie, $this->ambiente);
+        // nova tentativa de uma nota REJEITADA pela SEFAZ: reaproveita o número (rejeitada não usa a numeração)
+        $numero = (int) ($payload['numero'] ?? 0) > 0
+            ? (int) $payload['numero']
+            : $this->contador->proximo($this->emitente->cnpj, '65', $this->emitente->nfceSerie, $this->ambiente);
 
         $builder = new NFCeBuilder($this->emitente->paraBuilder(), $this->ambiente, $this->emitente->nfceSerie);
         $montada = $builder->montar($payload, $numero);
@@ -160,7 +163,8 @@ final class NFCeService
                     $this->store->salvar($this->emitente->cnpj, "{$chave}-consulta", $resp, 'eventos');
                 }
             }
-            return ['status' => 'autorizado', 'chave' => $chave, 'protocolo' => $nProt, 'motivo' => trim("{$cStat} - {$xMotivo}")];
+            return ['status' => 'autorizado', 'chave' => $chave, 'protocolo' => $nProt, 'motivo' => trim("{$cStat} - {$xMotivo}"),
+                'xml' => $this->store->recuperar($this->emitente->cnpj, $chave, 'autorizado')];
         }
         if ($cStat === '217') {
             return ['status' => 'nao_consta', 'chave' => $chave, 'protocolo' => null, 'motivo' => trim("{$cStat} - {$xMotivo}")];
