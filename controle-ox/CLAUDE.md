@@ -46,6 +46,14 @@ O Lumikit abre pela pasta Inicializar; em 29/11 o Windows travou na entrada (Per
   - Perfil copiado com `robocopy C:\OXShow\youtube C:\OXShow	elao-youtube /E /XD Cache "Code Cache" GPUCache "Service Worker"` com o YouTube da música FECHADO. Se o login cair, recopiar. Backups `bak\*-antes-youtube-*-20261208`.
   - Som da academia: se o telão precisar abrir o microfone para achar a saída da mesa (mensagem "saída de som ok: ... (microfone)"), a interface USB da mesa muda de modo e o Vymber fica mudo; aí o OX Show reabre o Vymber sozinho (`vymber_refazer_som`, ~5 s de pausa). Com `--use-fake-ui-for-media-stream` isso não acontece. Depois de reiniciar o OX Show, conferir que a música está saindo.
 
+## Show de 10/12/2026: LED preto e sem som
+- O show rodou do lado do OX Show (agenda 20:59:57, luz, COM25, timecode) e a página do telão chegou a mandar `/telao/fim` do Red Zone, mas o LED ficou preto e a mesa sem som. Único fato fora do normal: o telão estava preso desde 19:17 na cópia `youtube:lzNrQ9s3D-s~2` ("Começa em" 14:50 num vídeo de 8:55: nunca terminava). Causa exata do preto não confirmada.
+- Correções (11/12, backups `bak\*-antes-preparo-show-20261211`):
+  - `laco_youtube_telao`: trecho que começa depois do fim do vídeo é pulado; sem `repetir`, nenhum vídeo do YouTube fica mais que o trecho + 120 s. Vai para o Registro.
+  - `laco_preparar_show`: 4-5 min antes de evento da agenda com passo de telão, tira o YouTube, fecha a janela dele e reabre o telão (`abrir_telao`), confirmando a saída de som da mesa (`SAIDA_OK`). YouTube bloqueado até o fim do evento + 3 min (inserções do YouTube esperam na fila). `telao.preparar_show=false` desliga.
+  - `telao.html` `conferirVideoComSom`: vídeo com som manda para o log quando começou e, 5 s depois, tamanho, quadros, pausado/tocando, mudo, saída (mesa ou fora), visível. Se não aparecer em 6 s, também avisa.
+  - `/telao/youtube.mjpg` solta a linha quando o YouTube sai (antes ficava uma thread presa por vídeo).
+
 ## Template do telão (27/11/2026)
 - O LED é 2816x960; o PC manda 1920x1080 e a NovaStar estica. O `#palco` do `telao.html` é desenhado em 2816x960 e comprimido com `scale(innerWidth/2816, innerHeight/960)`; no LED volta à proporção certa (a prévia do painel já mostra no formato do LED). Vídeo da moldura: 2072x792 com `object-fit:fill`.
 - Coluna: logo, relógio (Archivo 900, dois-pontos em quadrados vermelhos), data, clima Open-Meteo (ícone pelo `weather_code`, mín/máx/chuva), "Anuncie aqui" revezando com os banners (`anuncio_titulo`/`anuncio_texto` no `telao_template`, opcionais).

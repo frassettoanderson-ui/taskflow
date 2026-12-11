@@ -179,6 +179,7 @@ function aplicarTelao(t){
     v.currentTime = 0;
     v.oncanplay = () => { v.oncanplay = null; mostrar(v); pararOutros(v); };
     tocar(v);
+    if (!t.mudo) conferirVideoComSom(v, t, id);
   } else if (t.modo === "imagem"){
     $("img").onload = () => { mostrar($("img")); pararOutros($("img")); };
     $("img").src = urlMidia("imagens/" + t.arquivo);
@@ -193,6 +194,25 @@ function aplicarTelao(t){
   } else {
     mostrar(null); pararOutros(null);
   }
+}
+
+// Vídeo com som (o show das 21h): fica no registro do OX Show se apareceu, se tem imagem e para onde foi o som.
+// 10/12/2026 o LED ficou preto e sem som com a página dizendo que o vídeo tinha terminado; isto mostra onde quebrou.
+function conferirVideoComSom(v, t, id){
+  const t0 = Date.now();
+  const situacao = () => {
+    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+    return `${t.arquivo}: ${v.videoWidth}x${v.videoHeight}, ${q.totalVideoFrames || 0} quadros (${q.droppedVideoFrames || 0} perdidos), `
+      + `${v.paused ? "pausado" : "tocando"} em ${v.currentTime.toFixed(1)} s, ${v.muted ? "MUDO" : "volume " + Math.round(v.volume * 100) + "%"}, `
+      + `som ${!SAIDA ? "padrão do Windows" : v.sinkId && v.sinkId === saidaId ? "na mesa" : "FORA da mesa (" + (v.sinkId || "padrão") + ")"}, `
+      + `${v.classList.contains("on") ? "visível" : "ESCONDIDO"}, janela ${document.visibilityState}, ${innerWidth}x${innerHeight}`;
+  };
+  v.addEventListener("playing", () => {
+    if (telaoId !== id) return;
+    avisar("/telao/erro", {msg: `vídeo com som começou em ${Date.now() - t0} ms`});
+    setTimeout(() => { if (telaoId === id) avisar("/telao/erro", {msg: "vídeo com som, 5 s: " + situacao()}); }, 5000);
+  }, {once: true});
+  setTimeout(() => { if (telaoId === id && !v.classList.contains("on")) avisar("/telao/erro", {msg: "vídeo com som não apareceu em 6 s: " + situacao()}); }, 6000);
 }
 
 // ---------------- música: volume com rampa suave

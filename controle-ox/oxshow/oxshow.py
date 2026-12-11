@@ -1974,6 +1974,11 @@ def laco_youtube_telao():
         time.sleep(1)
         try:
             t = ESTADO.telao_efetivo()
+            if t.get("modo") == "youtube" and youtube_bloqueado():  # show em minutos: nada de YouTube no telão
+                if YTT["p"] and not YTT.get("abrindo"):
+                    fechar_ytt()
+                ytt_seguir(t, repetir=False)
+                continue
             if t.get("modo") != "youtube" or ESTADO.clientes == 0:
                 if YTT["p"] and not YTT.get("abrindo"):
                     fechar_ytt()
@@ -1985,12 +1990,32 @@ def laco_youtube_telao():
                 continue
             if YTT.get("abrindo") or not YTT.get("pronto"):
                 continue
+            if YTT.get("desistiu") == t["id"]:
+                continue
             fim = not ytt_aberto()
             if not fim:
                 _ytt_preparar(t)
                 ate = int(t.get("fim") or 0)
-                fim = bool(_ytt_js("(() => { const v = document.querySelector('video'); const ate = %d;"
-                                   " return !!window.__oxFim || !!(v && (v.ended || (ate > 0 && v.currentTime >= ate))); })()" % ate))
+                r = _ytt_js("(() => { const v = document.querySelector('video'); const ate = %d;"
+                            " return {fim: !!window.__oxFim || !!(v && (v.ended || (ate > 0 && v.currentTime >= ate))),"
+                            " d: v && isFinite(v.duration) ? v.duration : 0}; })()" % ate) or {}
+                fim = bool(r.get("fim"))
+                # 11/12/2026: um vídeo de 8:55 com "Começa em 14:50" nunca terminava e prendeu o telão das 19:17 até o
+                # show das 21h. Trecho que começa depois do fim do vídeo: pula. E nenhum vídeo fica mais que o trecho.
+                dur, ini = float(r.get("d") or 0), int(t.get("inicio") or 0)
+                motivo = None
+                if not fim and dur > 0 and ini >= dur - 1:
+                    motivo = f"o trecho começa em {ini // 60}:{ini % 60:02d}, mas o vídeo tem só {int(dur) // 60}:{int(dur) % 60:02d}"
+                elif not fim and dur > 0 and not t.get("repetir"):
+                    trecho = (min(ate, dur) if ate > ini else dur) - ini
+                    if time.time() - YTT["aberto_em"] > trecho + 120:
+                        motivo = f"passou do tempo do trecho ({int(trecho)} s) e não terminou"
+                if motivo:
+                    YTT["desistiu"] = t["id"]
+                    log.warning("YouTube no telão: %s (%s), seguindo", motivo, t.get("titulo") or t.get("video"))
+                    registrar("telão", t.get("titulo") or "YouTube no telão", [motivo + "; passei para o próximo"])
+                    ytt_seguir(t, repetir=False)
+                    continue
             if fim:
                 ytt_seguir(t, repetir=None if ytt_aberto() else False)
         except Exception as e:
@@ -2290,6 +2315,83 @@ def laco_ceder_21h():
                 cedido = False
         except Exception:
             log.exception("ceder 21h")
+
+
+# ================================================================ preparo do show (11/12/2026)
+# 10/12/2026: o show das 21h rodou (luz, COM25, timecode, e a página do telão tocou o Red Zone até o fim), mas o LED
+# ficou preto e a mesa sem som. Era o único dia com o telão preso 1h43 num vídeo do YouTube antes do show. Agora,
+# 5 min antes de um evento da agenda que usa o telão: tira o YouTube, fecha a janela dele e reabre o telão do zero;
+# YouTube fica fora do telão até o evento acabar. telao.preparar_show=false desliga.
+PREPARO = {"feito": set(), "sem_youtube_ate": 0.0}
+SAIDA_OK = {"em": 0.0}
+
+
+def youtube_bloqueado():
+    return time.time() < PREPARO["sem_youtube_ate"]
+
+
+def _evento_com_telao(item):
+    try:
+        ev = achar("eventos", item["alvo"])
+    except (ValueError, KeyError):
+        return None
+    return ev if any(p.get("tipo") == "telao" for p in ev.get("passos", [])) else None
+
+
+def laco_preparar_show():
+    while True:
+        time.sleep(5)
+        try:
+            if not CFG["telao"].get("preparar_show", True):
+                continue
+            a = agora()
+            seg = a.hour * 3600 + a.minute * 60 + a.second
+            hoje = a.date().isoformat()
+            for item in list(DADOS.get("agenda") or []):
+                if item.get("tipo") != "evento" or not item.get("ativo") or a.weekday() not in item.get("dias", []):
+                    continue
+                falta = hora_do_dia(item["hora"]) - seg
+                chave = f"{item['id']}@{hoje}"
+                if not (240 <= falta <= 300) or chave in PREPARO["feito"]:
+                    continue
+                ev = _evento_com_telao(item)
+                if not ev:
+                    continue
+                PREPARO["feito"].add(chave)
+                dur = max([float(p.get("em", 0)) for p in ev.get("passos", [])] or [0])
+                PREPARO["sem_youtube_ate"] = time.time() + falta + dur + 180
+                threading.Thread(target=preparar_show, args=(item.get("nome") or ev["nome"],), daemon=True).start()
+        except Exception:
+            log.exception("preparo do show")
+
+
+def preparar_show(nome):
+    log.info("%s em 5 min: preparando o telão", nome)
+    feito, falhas = [], []
+    try:
+        if ESTADO.telao.get("modo") == "youtube":
+            telao_mostrar({"modo": "padrao"})
+        if YTT.get("p") or YTT.get("id"):
+            fechar_ytt()
+            feito.append("YouTube fechado")
+        ex = EXEC["atual"]
+        if ESTADO.telao.get("modo") == "site" or (ex and ex.is_alive()):
+            feito.append("telão ocupado (sorteio ou evento): não reabri")
+        elif CFG["telao"].get("abrir_automatico") and (ESTADO.clientes > 0 or TELAO_PROC["p"]):
+            t0 = time.time()
+            ESTADO.ultimo_contato = t0  # o vigia não abre outro enquanto este reabre
+            abrir_telao()
+            ESTADO.ultimo_contato = time.time()
+            while time.time() - t0 < 60 and SAIDA_OK["em"] < t0:
+                time.sleep(1)
+            if SAIDA_OK["em"] >= t0:
+                feito.append(f"telão reaberto (som na mesa em {SAIDA_OK['em'] - t0:.0f} s)")
+            else:
+                falhas.append("telão reaberto, mas a saída de som da mesa não confirmou em 60 s")
+    except Exception as e:
+        falhas.append(f"preparo: {e}")
+    log.info("preparo do show: %s %s", "; ".join(feito) or "nada a fazer", "; ".join(falhas))
+    registrar("telão", f"Preparo: {nome}", falhas, "; ".join(feito) or "nada a fazer")
 
 
 # ================================================================ prévia do telão (foto do monitor do LED + música)
@@ -2659,8 +2761,11 @@ def laco_insercoes():
                     INSERCOES["feitas"].add(chave)
                     INSERCOES["fila"].append((time.time(), v, i))
             INSERCOES["fila"] = [x for x in INSERCOES["fila"] if time.time() - x[0] < 15 * 60]
-            if INSERCOES["fila"] and telao_livre():
-                _t, v, i = INSERCOES["fila"].pop(0)
+            # perto do show o YouTube espera na fila (vale 15 min); vídeo da pasta passa na frente
+            pode = [x for x in INSERCOES["fila"] if not (e_youtube(x[1]) and youtube_bloqueado())]
+            if pode and telao_livre():
+                INSERCOES["fila"].remove(pode[0])
+                _t, v, i = pode[0]
                 telao_mostrar(passo_video(v))
                 registrar("telão", nome_video(v), [], f"{i + 1}ª passagem do dia")
         except Exception:
@@ -3141,6 +3246,8 @@ class Handler(BaseHTTPRequestHandler):
                         QUADRO["cond"].wait(5)  # sem quadro novo (vídeo parado): repete o último, para notar se o telão saiu
                     n, jpg, de = QUADRO["n"], QUADRO["jpg"], QUADRO["id"]
                 visto = n
+                if str(YTT.get("id")) != id_:
+                    break  # o YouTube saiu do telão: libera a linha (antes ficava presa para sempre)
                 if not jpg or str(de) != id_:
                     continue
                 self.wfile.write(b"--oxquadro\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode() +
@@ -3276,6 +3383,8 @@ class Handler(BaseHTTPRequestHandler):
                 MUSICA.proxima()
             elif rota == "/telao/erro":
                 log.warning("telão: %s", corpo.get("msg"))
+                if str(corpo.get("msg", "")).startswith("saída de som ok"):
+                    SAIDA_OK["em"] = time.time()
                 if str(corpo.get("msg", "")).startswith("saída de som ok") and "(microfone)" in str(corpo.get("msg")):
                     threading.Thread(target=vymber_refazer_som, daemon=True).start()
                 if corpo.get("musica") and corpo.get("id") == ESTADO.musica.get("id"):
@@ -3539,6 +3648,7 @@ def main():
     threading.Thread(target=laco_vigia, daemon=True).start()
     threading.Thread(target=laco_lumikit, daemon=True).start()
     threading.Thread(target=laco_ceder_21h, daemon=True).start()
+    threading.Thread(target=laco_preparar_show, daemon=True).start()
     threading.Thread(target=laco_vymber_auto, daemon=True).start()
     threading.Thread(target=laco_saida_som, daemon=True).start()
     threading.Thread(target=laco_youtube, daemon=True).start()
