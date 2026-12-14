@@ -1986,6 +1986,16 @@ def abrir_ytl():
 
 
 def fechar_ytl():
+    # fecha o Edge do jeito normal antes de matar: fechado à força logo depois do login, ele perdia a conta
+    try:
+        cdp("Browser.close", sess=YTL)
+    except Exception:
+        pass
+    for _ in range(30):
+        if not ytl_aberto():
+            break
+        time.sleep(0.5)
+    time.sleep(2)  # o Edge termina de gravar o perfil
     _ws_fechar(YTL)
     p = YTL["p"]
     if p and p.poll() is None:
