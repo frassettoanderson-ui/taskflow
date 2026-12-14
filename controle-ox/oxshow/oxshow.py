@@ -1323,15 +1323,16 @@ def cdp(metodo, params=None, tentativa=True, sess=None):
     return cdp(metodo, params, tentativa=False, sess=sess)
 
 
-def _vy_desminimizar():
+def _vy_desminimizar(sess=None):
     """Minimizada, a página para de desenhar e cada foto leva ~2,5 s. Ao olhar a tela, volta ao normal."""
-    if time.time() - VYMBER.get("janela_t", 0) < 3 or not VYMBER.get("alvo"):
+    sess = sess or VYMBER
+    if time.time() - sess.get("janela_t", 0) < 3 or not sess.get("alvo"):
         return
-    VYMBER["janela_t"] = time.time()
+    sess["janela_t"] = time.time()
     try:
-        w = cdp("Browser.getWindowForTarget", {"targetId": VYMBER["alvo"]})
+        w = cdp("Browser.getWindowForTarget", {"targetId": sess["alvo"]}, sess=sess)
         if (w.get("bounds") or {}).get("windowState") == "minimized":
-            cdp("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {"windowState": "normal"}})
+            cdp("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {"windowState": "normal"}}, sess=sess)
             time.sleep(0.3)
     except Exception as e:
         log.info("Vymber: não consegui desminimizar (%s)", e)
@@ -1343,39 +1344,45 @@ VY_MUDOU = threading.Event()
 def vymber_tela(v=None, esperar=0):
     """Foto da janela do Vymber + tamanho da página (para mapear os cliques).
     Com `v` (versão que o painel já tem): espera até `esperar` s a tela mudar; se não mudar, volta sem a foto."""
+    return tela_remota(VYMBER, vymber_aberto, v, esperar)
+
+
+def tela_remota(sess, aberto, v=None, esperar=0):
+    """Tela remota de uma janela do Edge com depuração (Vymber; login do YouTube do telão, 14/12/2026)."""
+    mudou = sess.setdefault("mudou", VY_MUDOU if sess is VYMBER else threading.Event())
     limite = time.time() + min(max(float(esperar or 0), 0), 8)
     while True:
-        r = _vymber_foto()
+        r = _tela_foto(sess, aberto)
         if not v or not r.get("aberto") or r.get("v") != v:
             return r
         if time.time() >= limite:
             return {"aberto": True, "igual": True, "v": v}
-        VY_MUDOU.wait(0.35)
-        if VY_MUDOU.is_set():
-            VY_MUDOU.clear()
+        mudou.wait(0.35)
+        if mudou.is_set():
+            mudou.clear()
             time.sleep(0.15)  # dá tempo da página reagir ao clique
 
 
-def _vymber_foto():
-    if not vymber_aberto():
+def _tela_foto(sess, aberto):
+    if not aberto():
         return {"aberto": False}
     agora = time.time()
-    if VYMBER["foto"] and agora - VYMBER["foto_t"] < 0.25:
-        return VYMBER["foto"]
-    m = cdp("Page.getLayoutMetrics")
-    _vy_desminimizar()
+    if sess.get("foto") and agora - sess.get("foto_t", 0) < 0.25:
+        return sess["foto"]
+    m = cdp("Page.getLayoutMetrics", sess=sess)
+    _vy_desminimizar(sess)
     v = m.get("cssVisualViewport") or m.get("visualViewport") or {}
     w, h = v.get("clientWidth") or 1280, v.get("clientHeight") or 800
     escala = min(1.0, 1000 / max(w, 1))
     r = cdp("Page.captureScreenshot", {"format": "webp", "quality": 50, "fromSurface": True,
-                                       "clip": {"x": v.get("pageX", 0), "y": v.get("pageY", 0), "width": w, "height": h, "scale": escala}})
-    info = cdp("Runtime.evaluate", {"expression": "[location.href, document.title]", "returnByValue": True})
+                                       "clip": {"x": v.get("pageX", 0), "y": v.get("pageY", 0), "width": w, "height": h, "scale": escala}}, sess=sess)
+    info = cdp("Runtime.evaluate", {"expression": "[location.href, document.title]", "returnByValue": True}, sess=sess)
     href, titulo = ((info.get("result") or {}).get("value") or ["", ""])
     foto = r.get("data") or ""
-    VYMBER["foto"] = {"aberto": True, "foto": foto, "tipo": "webp", "largura": w, "altura": h, "url": href, "titulo": titulo,
-                      "v": hashlib.md5((foto + href).encode()).hexdigest()[:12]}
-    VYMBER["foto_t"] = agora
-    return VYMBER["foto"]
+    sess["foto"] = {"aberto": True, "foto": foto, "tipo": "webp", "largura": w, "altura": h, "url": href, "titulo": titulo,
+                    "v": hashlib.md5((foto + href).encode()).hexdigest()[:12]}
+    sess["foto_t"] = agora
+    return sess["foto"]
 
 
 TECLAS_CDP = {"Enter": 13, "Backspace": 8, "Tab": 9, "Escape": 27, "Delete": 46, "ArrowLeft": 37, "ArrowUp": 38,
@@ -1406,53 +1413,58 @@ _VY_ESCOLHER = r"""(i) => {
 def vymber_acao(c):
     if not vymber_aberto():
         raise RuntimeError("O Vymber não está aberto no OX Show")
+    return tela_acao(VYMBER, vymber_aberto, c, vymber_cfg()["url"])
+
+
+def tela_acao(sess, aberto, c, inicio):
     tipo = c.get("tipo")
-    VYMBER["foto_t"] = 0
-    VY_MUDOU.set()
+    sess["foto_t"] = 0
+    sess.setdefault("mudou", VY_MUDOU if sess is VYMBER else threading.Event()).set()
+    cdp_ = lambda metodo, params=None: cdp(metodo, params, sess=sess)  # noqa: E731
     if tipo in ("clique", "rolar", "mover"):
-        tela = VYMBER["foto"] or vymber_tela()
+        tela = sess.get("foto") or tela_remota(sess, aberto)
         x = max(0.0, min(1.0, float(c.get("x", 0)))) * tela["largura"]
         y = max(0.0, min(1.0, float(c.get("y", 0)))) * tela["altura"]
         if tipo == "rolar":
-            cdp("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0,
+            cdp_("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0,
                                              "deltaY": max(-3000, min(3000, float(c.get("dy", 0))))})
         elif tipo == "mover":
-            cdp("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+            cdp_("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
         else:
             # caixa de seleção (<select>): a lista que ela abre é uma janela do Windows e não aparece na foto da
             # tela; o painel mostra as opções ele mesmo e a escolha volta por "escolher" (14/12/2026)
-            sel = (cdp("Runtime.evaluate", {"expression": f"({_VY_SELECT})({x}, {y})", "returnByValue": True}).get("result") or {}).get("value")
+            sel = (cdp_("Runtime.evaluate", {"expression": f"({_VY_SELECT})({x}, {y})", "returnByValue": True}).get("result") or {}).get("value")
             if sel:
                 return {"ok": True, "select": sel}
-            cdp("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+            cdp_("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
             for t in ("mousePressed", "mouseReleased"):
-                cdp("Input.dispatchMouseEvent", {"type": t, "x": x, "y": y, "button": "left", "buttons": 1 if t == "mousePressed" else 0,
+                cdp_("Input.dispatchMouseEvent", {"type": t, "x": x, "y": y, "button": "left", "buttons": 1 if t == "mousePressed" else 0,
                                                  "clickCount": 1})
     elif tipo == "escolher":
         i = int(c.get("indice", -1))
-        ok = (cdp("Runtime.evaluate", {"expression": f"({_VY_ESCOLHER})({i})", "returnByValue": True}).get("result") or {}).get("value")
+        ok = (cdp_("Runtime.evaluate", {"expression": f"({_VY_ESCOLHER})({i})", "returnByValue": True}).get("result") or {}).get("value")
         if not ok:
-            raise RuntimeError("A caixa de seleção não está mais na tela do Vymber; clique nela de novo")
+            raise RuntimeError("A caixa de seleção não está mais na tela; clique nela de novo")
     elif tipo == "texto":
         texto = str(c.get("texto") or "")[:500]
         if texto:
-            cdp("Input.insertText", {"text": texto})
+            cdp_("Input.insertText", {"text": texto})
     elif tipo == "tecla":
         tecla = str(c.get("tecla") or "")
         if tecla not in TECLAS_CDP:
             raise ValueError("Tecla não suportada")
         base = {"key": tecla, "code": "Space" if tecla == " " else tecla, "windowsVirtualKeyCode": TECLAS_CDP[tecla],
                 "nativeVirtualKeyCode": TECLAS_CDP[tecla]}
-        cdp("Input.dispatchKeyEvent", {"type": "rawKeyDown", **base})
+        cdp_("Input.dispatchKeyEvent", {"type": "rawKeyDown", **base})
         if tecla in ("Enter", " "):
-            cdp("Input.dispatchKeyEvent", {"type": "char", "text": "\r" if tecla == "Enter" else " ", **base})
-        cdp("Input.dispatchKeyEvent", {"type": "keyUp", **base})
+            cdp_("Input.dispatchKeyEvent", {"type": "char", "text": "\r" if tecla == "Enter" else " ", **base})
+        cdp_("Input.dispatchKeyEvent", {"type": "keyUp", **base})
     elif tipo == "voltar":
-        cdp("Runtime.evaluate", {"expression": "history.back()"})
+        cdp_("Runtime.evaluate", {"expression": "history.back()"})
     elif tipo == "recarregar":
-        cdp("Page.reload")
+        cdp_("Page.reload")
     elif tipo == "inicio":
-        cdp("Page.navigate", {"url": vymber_cfg()["url"]})
+        cdp_("Page.navigate", {"url": inicio})
     else:
         raise ValueError("Ação inválida")
     return {"ok": True}
@@ -1909,9 +1921,86 @@ def fechar_ytt():
     _matar_perfil("telao-youtube")
 
 
+# Login do YouTube do telão (14/12/2026): o perfil telao-youtube era cópia do perfil da música e o Google derrubou
+# o login copiado (vídeo com anúncio = não abre). Pelo painel abre esse perfil numa janela no monitor principal do PC
+# e a tela aparece no painel (como a do Vymber) para entrar na conta Premium. Enquanto ela está aberta, vídeo do
+# YouTube no telão não abre (é o mesmo perfil).
+YTL = {"p": None, "ws": None, "alvo": None, "trava": threading.Lock(), "n": 0, "filtro": "", "foto": None, "foto_t": 0.0,
+       "porta": lambda: int((CFG.get("youtube_telao") or {}).get("porta_login") or 9337)}
+YTL_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
+
+
+def ytl_aberto():
+    try:
+        _cdp_http("/json/version", 1, YTL)
+        return True
+    except Exception:
+        return False
+
+
+def ytl_tela(v=None, esperar=0):
+    r = tela_remota(YTL, ytl_aberto, v, esperar)
+    if r.get("aberto") and not r.get("igual"):
+        r = dict(r, conta=ytl_conta())
+    return r
+
+
+def ytl_conta():
+    """Logado no YouTube? (só dá para saber numa página do youtube.com)"""
+    try:
+        v = (cdp("Runtime.evaluate", {"expression": "location.hostname.endsWith('youtube.com') && window.ytcfg ? !!ytcfg.get('LOGGED_IN') : null",
+                                       "returnByValue": True}, sess=YTL).get("result") or {}).get("value")
+        return v
+    except Exception:
+        return None
+
+
+def ytl_acao(c):
+    if not ytl_aberto():
+        raise RuntimeError("A tela de login do YouTube do telão não está aberta")
+    return tela_acao(YTL, ytl_aberto, c, "https://www.youtube.com/")
+
+
+def abrir_ytl():
+    if ytl_aberto():
+        return {"ok": True}
+    fechar_ytt()  # o mesmo perfil não abre em duas janelas
+    nav = achar_navegador()
+    if not nav:
+        raise RuntimeError("Não achei o Edge nem o Chrome")
+    principal = next((m for m in monitores() if m["principal"]), None) or {"x": 0, "y": 0}
+    args = [nav, f"--app={YTL_URL}", f"--user-data-dir={os.path.join(BASE, 'telao-youtube')}",
+            f"--remote-debugging-port={YTL['porta']()}", "--remote-debugging-address=127.0.0.1",
+            "--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble", "--noerrdialogs",
+            # o monitor principal é o LED: a janela fica atrás do telão (sempre por cima) e continua desenhando para a foto
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+            "--disable-features=Translate,TranslateUI,CalculateNativeWinOcclusion",
+            "--window-size=1100,820", f"--window-position={principal['x'] + 60},{principal['y'] + 60}"]
+    YTL["p"] = subprocess.Popen(args)
+    for _ in range(40):
+        if ytl_aberto():
+            break
+        time.sleep(0.5)
+    registrar("telão", "Login do YouTube do telão aberto", [])
+    return {"ok": ytl_aberto()}
+
+
+def fechar_ytl():
+    _ws_fechar(YTL)
+    p = YTL["p"]
+    if p and p.poll() is None:
+        p.terminate()
+    YTL["p"], YTL["foto"] = None, None
+    _matar_perfil("telao-youtube")
+    registrar("telão", "Login do YouTube do telão fechado", [])
+    return {"ok": True}
+
+
 def abrir_ytt(t):
     """Abre a página normal do vídeo (o modo "embed" sem site de origem dá erro 153), em tela cheia no monitor do
     LED, atrás do telão. Quando o vídeo já está rodando e os quadros chegando, avisa o telão para mostrar."""
+    if ytl_aberto():
+        raise RuntimeError("a tela de login do YouTube do telão está aberta no painel")
     fechar_ytt()
     YTT["id"] = t["id"]
     nav = achar_navegador()
@@ -3353,6 +3442,12 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json(400, {"ok": False, "erro": str(e)})
             return self._corpo(st, corpo, "application/json; charset=utf-8")
+        if rota == "/api/youtube-telao/tela":
+            try:
+                q = parse_qs(url.query)
+                return self._json(200, ytl_tela((q.get("v") or [""])[0], (q.get("esperar") or ["0"])[0]))
+            except Exception as e:
+                return self._json(200, {"aberto": ytl_aberto(), "erro": str(e)})
         if rota == "/api/vymber/tela":
             try:
                 q = parse_qs(url.query)
@@ -3514,6 +3609,12 @@ class Handler(BaseHTTPRequestHandler):
                 fechar_vymber()
             elif rota == "/api/vymber/acao":
                 return self._json(200, vymber_acao(corpo))
+            elif rota == "/api/youtube-telao/abrir":
+                return self._json(200, abrir_ytl())
+            elif rota == "/api/youtube-telao/fechar":
+                return self._json(200, fechar_ytl())
+            elif rota == "/api/youtube-telao/acao":
+                return self._json(200, ytl_acao(corpo))
             elif rota == "/api/vymber/comando":
                 return self._json(200, vymber_comando(corpo))
             elif rota == "/api/youtube/tocar":

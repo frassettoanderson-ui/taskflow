@@ -148,6 +148,10 @@
   .vy-sem{display:flex;flex-direction:column;align-items:center;gap:16px;padding:24px;text-align:center;font-family:var(--f-lcd);font-size:15px;color:var(--tinta-3)}
   .vy-sem button{min-height:58px;font-size:17px;padding:0 28px}
   .vy-tela img:not([hidden]) + .vy-sem{display:none}
+  .ytl{margin-top:14px}
+  .ytl[open] .vc-sum{margin-bottom:12px}
+  .ytl-conta{margin-top:10px;text-align:center;font-family:var(--f-lcd);font-size:15px;color:var(--tinta-3)}
+  .ytl-conta.ok{color:var(--ok)}
   .vy-digitar{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px}
   .vy-digitar input{min-height:44px;font-family:var(--f-lcd);color:var(--ambar)}
   @media (max-width:560px){ .vy-barra{flex-wrap:wrap} .vy-end{order:-1;flex-basis:100%} .vy-digitar{grid-template-columns:1fr 1fr 1fr} .vy-digitar input{grid-column:1/-1} }
@@ -821,6 +825,30 @@
       <input type="url" id="yttUrl" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" aria-label="Link do vídeo do YouTube">
       <button type="submit" class="prim" id="yttRodar">Adicionar à lista</button>
     </form>
+    <details id="ytlAvancado" class="ytl">
+      <summary class="vc-sum">Entrar na conta do YouTube do telão</summary>
+      <div class="sub">Abre no PC da academia a janela do YouTube que passa os vídeos do telão e mostra ela aqui. Entre na conta Premium e depois feche. Enquanto ela estiver aberta, vídeo do YouTube não passa no telão.</div>
+      <div class="vy">
+        <div class="vy-barra">
+          <button class="peq" id="ytlVoltar">Voltar</button>
+          <button class="peq" id="ytlRecarregar">Recarregar</button>
+          <button class="peq" id="ytlInicio">YouTube</button>
+          <div class="vy-end" id="ytlEnd">YouTube do telão</div>
+          <button class="peq perigo" id="ytlFechar">Fechar</button>
+        </div>
+        <div class="vy-tela" id="ytlTela" tabindex="0" aria-label="Janela do YouTube do telão no PC da academia">
+          <img id="ytlImg" alt="" draggable="false" hidden>
+          <div class="vy-sem" id="ytlSem"><span id="ytlSemTxt">A janela de login não está aberta</span><button class="prim" id="ytlAbrir">Abrir a janela de login no PC</button></div>
+        </div>
+        <div class="vy-digitar">
+          <input type="password" id="ytlTexto" placeholder="Digitar na janela (clique antes no campo da tela)" autocomplete="off" spellcheck="false">
+          <button id="ytlEnviarTxt">Digitar</button>
+          <button class="peq" id="ytlApagarTecla" aria-label="Apagar uma letra">Apagar</button>
+          <button class="peq" id="ytlEnter">Enter</button>
+        </div>
+        <div class="ytl-conta" id="ytlConta" hidden></div>
+      </div>
+    </details>
   </section>
 
   <section>
@@ -2022,6 +2050,78 @@ $("vyAbrir").onclick = async () => {
 $("vyFechar").onclick = async () => {
   if (!confirm("Fechar o Vymber no PC da academia?\n\nA música do Vymber para até abrir de novo.")) return;
   try { await api("/api/vymber/fechar", "POST", {}); aviso("Vymber fechado"); vyJa = true; }
+  catch(e){ aviso(e.message, true); }
+};
+// ---------------------------------------------------------- LOGIN DO YOUTUBE DO TELÃO (14/12/2026; mesma tela remota do Vymber)
+let YL = {aberto: null}, ylJa = false;
+const ylAberta = () => !document.hidden && $("aba-telao").classList.contains("on") && $("ytlAvancado").open;
+async function ylAcao(corpo){
+  try { await api("/api/youtube-telao/acao", "POST", corpo); ylJa = true; }
+  catch(e){ aviso(e.message, true); }
+}
+function ylPos(e){ const r = $("ytlImg").getBoundingClientRect(); return {x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height}; }
+function renderYl(r){
+  if (r.igual) return;
+  YL = r;
+  const img = $("ytlImg");
+  if (r.aberto && r.foto){
+    img.src = `data:image/${r.tipo || "jpeg"};base64,` + r.foto; img.hidden = false;
+    $("ytlTela").style.aspectRatio = `${r.largura}/${r.altura}`;
+    $("ytlEnd").textContent = (r.url || "").replace(/^https?:\/\//, "").slice(0, 60) || "YouTube do telão";
+  } else {
+    img.hidden = true; $("ytlEnd").textContent = "YouTube do telão";
+    $("ytlSemTxt").textContent = r.aberto ? "Carregando a tela" : "A janela de login não está aberta";
+    $("ytlAbrir").hidden = !!r.aberto;
+  }
+  const c = $("ytlConta");
+  c.hidden = !r.aberto || r.conta == null;
+  c.textContent = r.conta ? "Conta conectada no YouTube. Confira se é a Premium (sem anúncio) e feche a janela." : "Ainda sem conta no YouTube";
+  c.classList.toggle("ok", !!r.conta);
+  ["ytlVoltar", "ytlRecarregar", "ytlInicio", "ytlFechar", "ytlEnviarTxt", "ytlApagarTecla", "ytlEnter"].forEach(id => $(id).disabled = !r.aberto);
+}
+(async function lacoYl(){
+  while (true){
+    const ver = ylAberta() && D;
+    let falhou = false;
+    if (ver){
+      const v = YL.aberto && YL.foto ? YL.v || "" : "";
+      try { renderYl(await api(`/api/youtube-telao/tela?esperar=6&v=${encodeURIComponent(v)}`)); }
+      catch(e){ falhou = true; YL = {aberto: false}; renderYl({aberto: false}); $("ytlSemTxt").textContent = "Sem contato com o PC da academia"; $("ytlAbrir").hidden = true; }
+    }
+    ylJa = false;
+    const espera = ver ? (falhou ? 2000 : 60) : 2000;
+    for (let t = 0; t < espera && !ylJa; t += 50) await new Promise(r => setTimeout(r, 50));
+  }
+})();
+$("ytlImg").addEventListener("click", e => { $("ytlTela").focus({preventScroll: true}); ylAcao({tipo: "clique", ...ylPos(e)}); });
+let ylRoda = 0, ylRodaPos = null, ylRodaT = null;
+$("ytlImg").addEventListener("wheel", e => {
+  e.preventDefault();
+  ylRoda += e.deltaY * (e.deltaMode === 1 ? 40 : 1); ylRodaPos = ylPos(e);
+  if (!ylRodaT) ylRodaT = setTimeout(() => { ylAcao({tipo: "rolar", ...ylRodaPos, dy: ylRoda}); ylRoda = 0; ylRodaT = null; }, 140);
+}, {passive: false});
+let ylBuf = "", ylBufT = null;
+function ylDescarregar(){ if (ylBuf){ const t = ylBuf; ylBuf = ""; ylAcao({tipo: "texto", texto: t}); } ylBufT = null; }
+$("ytlTela").addEventListener("keydown", e => {
+  if (!YL.aberto || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.length === 1){ e.preventDefault(); ylBuf += e.key; clearTimeout(ylBufT); ylBufT = setTimeout(ylDescarregar, 150); return; }
+  if (VY_TECLAS.includes(e.key)){ e.preventDefault(); clearTimeout(ylBufT); ylDescarregar(); ylAcao({tipo: "tecla", tecla: e.key}); }
+});
+$("ytlEnviarTxt").onclick = () => { const t = $("ytlTexto").value; if (t){ ylAcao({tipo: "texto", texto: t}); $("ytlTexto").value = ""; } };
+$("ytlTexto").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); $("ytlEnviarTxt").click(); } });
+$("ytlApagarTecla").onclick = () => ylAcao({tipo: "tecla", tecla: "Backspace"});
+$("ytlEnter").onclick = () => ylAcao({tipo: "tecla", tecla: "Enter"});
+$("ytlVoltar").onclick = () => ylAcao({tipo: "voltar"});
+$("ytlRecarregar").onclick = () => ylAcao({tipo: "recarregar"});
+$("ytlInicio").onclick = () => ylAcao({tipo: "inicio"});
+$("ytlAbrir").onclick = async () => {
+  $("ytlAbrir").disabled = true; $("ytlSemTxt").textContent = "Abrindo a janela no PC";
+  try { await api("/api/youtube-telao/abrir", "POST", {}); ylJa = true; }
+  catch(e){ aviso(e.message, true); }
+  $("ytlAbrir").disabled = false;
+};
+$("ytlFechar").onclick = async () => {
+  try { await api("/api/youtube-telao/fechar", "POST", {}); aviso("Janela do YouTube do telão fechada"); ylJa = true; }
   catch(e){ aviso(e.message, true); }
 };
 // ---------------------------------------------------------- SORTEIO (controle nativo; o OX Show repassa ao servidor do sorteio)
