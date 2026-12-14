@@ -145,7 +145,7 @@ final class PadraoNacionalProvider implements NFSeProvider
      */
     private function montarPedidoCancelamento(Emitente $e, string $chave, int $cMotivo, string $justificativa, int $ambiente): string
     {
-        $id = 'PRE' . $chave . '101101' . '001';
+        $id = 'PRE' . $chave . '101101'; // 14/12/2026: o esquema nacional não aceita o nPedRegEvento no Id
         $xMotivo = htmlspecialchars(mb_substr(trim($justificativa), 0, 255), ENT_XML1);
 
         return <<<XML
@@ -157,7 +157,6 @@ final class PadraoNacionalProvider implements NFSeProvider
     <dhEvento>{$this->agora()}</dhEvento>
     <CNPJAutor>{$e->cnpj}</CNPJAutor>
     <chNFSe>{$chave}</chNFSe>
-    <nPedRegEvento>1</nPedRegEvento>
     <e101101>
       <xDesc>Cancelamento de NFS-e</xDesc>
       <cMotivo>{$cMotivo}</cMotivo>
@@ -328,6 +327,9 @@ XML;
 
     private function extrairErros(array $body, int $status): string
     {
+        if (!empty($body['erro']) && is_array($body['erro']) && array_is_list($body['erro'])) {
+            $body['erros'] = $body['erro']; // eventos (cancelamento) respondem "erro" como lista
+        }
         if (!empty($body['erros']) && is_array($body['erros'])) {
             $msgs = array_map(function ($e) {
                 $cod = $e['Codigo'] ?? $e['codigo'] ?? '';
@@ -337,7 +339,12 @@ XML;
             }, $body['erros']);
             return implode(' | ', $msgs);
         }
-        return $body['message'] ?? $body['mensagem'] ?? "HTTP {$status}";
+        if (!empty($body['erro']) && is_array($body['erro'])) {
+            $e = $body['erro'];
+            $t = trim(($e['codigo'] ?? $e['Codigo'] ?? '') . ' ' . ($e['descricao'] ?? $e['Descricao'] ?? '') . ' ' . ($e['complemento'] ?? $e['Complemento'] ?? ''));
+            if ($t !== '') return $t;
+        }
+        return $body['message'] ?? $body['mensagem'] ?? ("HTTP {$status} " . mb_substr(json_encode($body, JSON_UNESCAPED_UNICODE), 0, 400));
     }
 
     /** Garante declaração XML com encoding UTF-8 e remove BOM (exigência da ADN). */
