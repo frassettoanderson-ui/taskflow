@@ -1382,6 +1382,27 @@ TECLAS_CDP = {"Enter": 13, "Backspace": 8, "Tab": 9, "Escape": 27, "Delete": 46,
               "ArrowRight": 39, "ArrowDown": 40, "Home": 36, "End": 35, "PageUp": 33, "PageDown": 34, " ": 32}
 
 
+_VY_SELECT = r"""(x, y) => {
+  const e = document.elementFromPoint(x, y);
+  const s = e && e.closest ? e.closest("select") : null;
+  if (!s || s.disabled) return null;
+  s.focus(); window.__oxSelect = s;
+  const lab = s.id && document.querySelector(`label[for="${s.id}"]`);
+  let rot = lab ? lab.textContent : "";
+  if (!rot) { let p = s.previousElementSibling; while (p && !rot) { rot = p.textContent; p = p.previousElementSibling; } }
+  return { rotulo: (rot || "").replace(/[*\s]+/g, " ").trim(), atual: s.selectedIndex,
+           opcoes: [...s.options].map((o, i) => ({ i, t: o.text.replace(/\s+/g, " ").trim(), off: o.disabled })) };
+}"""
+_VY_ESCOLHER = r"""(i) => {
+  const s = window.__oxSelect;
+  if (!s || !s.isConnected || i < 0 || i >= s.options.length) return false;
+  s.selectedIndex = i;
+  s.dispatchEvent(new Event("input", { bubbles: true }));
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}"""
+
+
 def vymber_acao(c):
     if not vymber_aberto():
         raise RuntimeError("O Vymber não está aberto no OX Show")
@@ -1398,10 +1419,20 @@ def vymber_acao(c):
         elif tipo == "mover":
             cdp("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
         else:
+            # caixa de seleção (<select>): a lista que ela abre é uma janela do Windows e não aparece na foto da
+            # tela; o painel mostra as opções ele mesmo e a escolha volta por "escolher" (14/12/2026)
+            sel = (cdp("Runtime.evaluate", {"expression": f"({_VY_SELECT})({x}, {y})", "returnByValue": True}).get("result") or {}).get("value")
+            if sel:
+                return {"ok": True, "select": sel}
             cdp("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
             for t in ("mousePressed", "mouseReleased"):
                 cdp("Input.dispatchMouseEvent", {"type": t, "x": x, "y": y, "button": "left", "buttons": 1 if t == "mousePressed" else 0,
                                                  "clickCount": 1})
+    elif tipo == "escolher":
+        i = int(c.get("indice", -1))
+        ok = (cdp("Runtime.evaluate", {"expression": f"({_VY_ESCOLHER})({i})", "returnByValue": True}).get("result") or {}).get("value")
+        if not ok:
+            raise RuntimeError("A caixa de seleção não está mais na tela do Vymber; clique nela de novo")
     elif tipo == "texto":
         texto = str(c.get("texto") or "")[:500]
         if texto:

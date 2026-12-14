@@ -429,6 +429,11 @@
   /* ---------- modal ---------- */
   .modal{position:fixed;inset:0;background:rgba(4,4,5,.8);backdrop-filter:blur(3px);display:none;align-items:flex-start;justify-content:center;z-index:8;padding:24px 12px;overflow:auto}
   .modal.on{display:flex}
+  .vy-opcoes{display:flex;flex-direction:column;gap:6px;max-width:460px;margin:0 auto}
+  .vy-opcao{width:100%;text-align:center;padding:12px 14px;border-radius:7px}
+  .vy-opcao.on{outline:2px solid #e8352a;outline-offset:-2px}
+  .vy-opcao[disabled]{opacity:.4}
+  .vy-opcoes-fim{display:flex;justify-content:center;margin-top:14px}
   .caixa{width:100%;max-width:880px;padding:24px 22px;border-radius:var(--r2);border:1px solid #000;
     background:var(--escovado),linear-gradient(180deg,#25262a,#1b1c1f);box-shadow:0 0 0 2px var(--latao-1), 0 30px 70px rgba(0,0,0,.75)}
   .caixa h3{text-align:center;font-family:var(--f-rot);font-weight:700;font-size:22px;letter-spacing:.24em;text-transform:uppercase;margin-bottom:18px}
@@ -1925,8 +1930,19 @@ $("ytVol").addEventListener("input", e => {
 let VY = {aberto: null, largura: 1280, altura: 800}, vyJa = false;
 const vyAberta = () => !document.hidden && $("aba-musica").classList.contains("on") && $("vyAvancado").open;
 async function vyAcao(corpo){
-  try { await api("/api/vymber/acao", "POST", corpo); vyJa = true; }
+  try { const r = await api("/api/vymber/acao", "POST", corpo); vyJa = true; if (r && r.select) vyEscolher(r.select); }
   catch(e){ aviso(e.message, true); }
+}
+// caixa de seleção do Vymber: a lista dela não aparece na foto da tela, então as opções abrem aqui
+function vyEscolher(sel){
+  const caixa = $("caixa");
+  caixa.innerHTML = "";
+  caixa.append(el("h3", {}, sel.rotulo || "Escolha uma opção"));
+  const lista = el("div", {class: "vy-opcoes"});
+  sel.opcoes.forEach(o => lista.append(el("button", {class: "vy-opcao" + (o.i === sel.atual ? " on" : ""), disabled: o.off ? true : undefined,
+    on: {click: () => { fecharModal(); vyAcao({tipo: "escolher", indice: o.i}); }}}, o.t || "(vazio)")));
+  caixa.append(lista, el("div", {class: "vy-opcoes-fim"}, el("button", {class: "peq", on: {click: fecharModal}}, "Cancelar")));
+  $("modal").classList.add("on");
 }
 function vyPos(e){
   const r = $("vyImg").getBoundingClientRect();
