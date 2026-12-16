@@ -25,7 +25,8 @@ async function checarMembro(igreja_id, papel, membro_id, ignorarUsuario) {
   if (ja.rows.length) return `Esta pessoa já tem acesso (${ja.rows[0].nome}).`;
   return null;
 }
-const senhaProvisoria = () => Math.random().toString(36).slice(-4) + Math.random().toString(36).slice(-4);
+// senha inicial padrão (fácil de passar); no 1º acesso a pessoa é obrigada a criar a dela
+const senhaProvisoria = () => '123456';
 
 // Lista os usuários DA IGREJA do solicitante (isolado por tenant)
 router.get('/', requireAdmin, async (req, res) => {
