@@ -54,60 +54,61 @@ const dispLimiter = rateLimit({
   message: { erro: 'Muitos acessos. Tente mais tarde.' },
 });
 
-const hojeISO = () => new Date().toISOString().slice(0, 10);
-const addDias = (iso, n) => { const [a, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d + n)).toISOString().slice(0, 10); };
+const { ocorrencias, anexarNecessidades, intervaloMes } = require('../ocorrencias');
 
-// Expande cultos/eventos num intervalo [ini, fim] em ocorrências por data (dedup por data+titulo)
-async function ocorrenciasNoIntervalo(igreja_id, ini, fim) {
-  const conc = await db.query(
-    `SELECT to_char(data,'YYYY-MM-DD') AS data, titulo, hora, tipo
-       FROM eventos WHERE igreja_id=$1 AND data BETWEEN $2 AND $3`, [igreja_id, ini, fim]
+// Meses que o pastor liberou e ainda estão recebendo disponibilidade
+async function mesesAbertos(igreja_id) {
+  const atual = new Date().toISOString().slice(0, 7);
+  const { rows } = await db.query(
+    `SELECT mes FROM escala_meses WHERE igreja_id=$1 AND status='aberto' AND mes >= $2 ORDER BY mes`, [igreja_id, atual]
   );
-  const fixos = await db.query('SELECT titulo, dia_semana, hora FROM cultos_fixos WHERE igreja_id=$1 AND ativo=TRUE', [igreja_id]);
-  const vistos = new Set(), out = [];
-  const push = (o) => { const k = o.data + '|' + o.titulo; if (vistos.has(k)) return; vistos.add(k); out.push(o); };
-  conc.rows.forEach((r) => push({ data: r.data, titulo: r.titulo, hora: r.hora || '', tipo: r.tipo }));
-  for (let d = ini; d <= fim; d = addDias(d, 1)) {
-    const [a, m, dd] = d.split('-').map(Number);
-    const wd = new Date(Date.UTC(a, m - 1, dd)).getUTCDay();
-    fixos.rows.forEach((f) => { if (f.dia_semana === wd) push({ data: d, titulo: f.titulo, hora: f.hora || '', tipo: 'culto_fixo' }); });
-  }
-  return out.sort((x, y) => (x.data + x.hora).localeCompare(y.data + y.hora));
+  return rows.map((r) => r.mes.trim());
 }
 
 router.get('/disponibilidade/:token', dispLimiter, async (req, res) => {
-  const t = req.params.token;
-  const { rows } = await db.query(
-    'SELECT id, igreja_id, nome FROM membros WHERE escala_token=$1', [t]
-  );
+  const { rows } = await db.query('SELECT id, igreja_id, nome FROM membros WHERE escala_token=$1', [req.params.token]);
   if (!rows.length) return res.status(404).json({ erro: 'Link inválido' });
   const me = rows[0];
-  const ini = hojeISO(), fim = addDias(ini, 90);
-  const ocorrencias = await ocorrenciasNoIntervalo(me.igreja_id, ini, fim);
-  const marc = await db.query(
-    `SELECT to_char(data,'YYYY-MM-DD') AS data FROM disponibilidades WHERE membro_id=$1 AND data>=$2`, [me.id, ini]
-  );
   const igr = await db.query('SELECT nome FROM igrejas WHERE id=$1', [me.igreja_id]);
-  res.json({
-    membro: me.nome, igreja: igr.rows[0] ? igr.rows[0].nome : '',
-    ocorrencias, marcadas: marc.rows.map((r) => r.data),
-  });
+  const meses = await mesesAbertos(me.igreja_id);
+  // só os cultos/eventos em que algum ministério da pessoa vai atuar
+  const meusMin = new Set((await db.query('SELECT ministerio_id FROM ministerio_membros WHERE membro_id=$1', [me.id])).rows.map((r) => r.ministerio_id));
+  const out = [];
+  for (const mes of meses) {
+    const [ini, fim] = intervaloMes(mes);
+    const occs = await anexarNecessidades(me.igreja_id, await ocorrencias(me.igreja_id, ini, fim));
+    occs.filter((o) => o.nec.some((n) => meusMin.has(n.ministerio_id)))
+      .forEach((o) => out.push({ data: o.data, titulo: o.titulo, hora: o.hora, tipo: o.tipo }));
+  }
+  const marc = meses.length ? (await db.query(
+    `SELECT to_char(data,'YYYY-MM-DD') AS data FROM disponibilidades WHERE membro_id=$1 AND to_char(data,'YYYY-MM') = ANY($2)`, [me.id, meses]
+  )).rows.map((r) => r.data) : [];
+  const resp = meses.length ? (await db.query(
+    'SELECT mes FROM disponibilidade_respostas WHERE membro_id=$1 AND mes = ANY($2)', [me.id, meses]
+  )).rows.map((r) => r.mes.trim()) : [];
+  res.json({ membro: me.nome, igreja: igr.rows[0] ? igr.rows[0].nome : '', meses, respondidos: resp, ocorrencias: out, marcadas: marc });
 });
 
 router.post('/disponibilidade/:token', dispLimiter, async (req, res) => {
-  const t = req.params.token;
-  const { rows } = await db.query('SELECT id, igreja_id FROM membros WHERE escala_token=$1', [t]);
+  const { rows } = await db.query('SELECT id, igreja_id FROM membros WHERE escala_token=$1', [req.params.token]);
   if (!rows.length) return res.status(404).json({ erro: 'Link inválido' });
   const me = rows[0];
-  const ini = hojeISO();
-  const datas = (Array.isArray(req.body.datas) ? req.body.datas : [])
-    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= ini);
+  const meses = await mesesAbertos(me.igreja_id);
+  if (!meses.length) return res.status(400).json({ erro: 'Nenhum mês aberto para marcar agora.' });
+  const datas = [...new Set((Array.isArray(req.body.datas) ? req.body.datas : [])
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && meses.includes(d.slice(0, 7))))];
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
-    // substitui só a partir de hoje (mantém histórico passado)
-    await client.query('DELETE FROM disponibilidades WHERE membro_id=$1 AND data>=$2', [me.id, ini]);
-    for (const d of [...new Set(datas)]) {
+    for (const mes of meses) {
+      const [ini, fim] = intervaloMes(mes);
+      await client.query('DELETE FROM disponibilidades WHERE membro_id=$1 AND data BETWEEN $2 AND $3', [me.id, ini, fim]);
+      await client.query(
+        `INSERT INTO disponibilidade_respostas (igreja_id, membro_id, mes, pelo_lider) VALUES ($1,$2,$3,FALSE)
+         ON CONFLICT (membro_id, mes) DO UPDATE SET pelo_lider=FALSE, respondido_em=NOW()`, [me.igreja_id, me.id, mes]
+      );
+    }
+    for (const d of datas) {
       await client.query('INSERT INTO disponibilidades (igreja_id, membro_id, data) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [me.igreja_id, me.id, d]);
     }
     await client.query('COMMIT');
@@ -116,6 +117,32 @@ router.post('/disponibilidade/:token', dispLimiter, async (req, res) => {
     await client.query('ROLLBACK').catch(() => {});
     console.error(e); res.status(500).json({ erro: 'Erro ao salvar' });
   } finally { client.release(); }
+});
+
+// ══════════════════════════════════════════════
+//  PRÉ-CADASTRO: a pessoa abre o link que o líder mandou e completa os dados
+// ══════════════════════════════════════════════
+router.get('/pre-cadastro/:token', dispLimiter, async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT m.nome, m.telefone, i.nome AS igreja FROM membros m JOIN igrejas i ON i.id=m.igreja_id
+      WHERE m.cadastro_token=$1 AND m.cadastro_pendente=TRUE`, [req.params.token]
+  );
+  if (!rows.length) return res.status(404).json({ erro: 'Link inválido ou cadastro já concluído.' });
+  res.json(rows[0]);
+});
+
+router.post('/pre-cadastro/:token', publicoLimiter, async (req, res) => {
+  const { nome, telefone, endereco, data_nascimento, sexo, consentimento } = req.body;
+  if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Nome é obrigatório' });
+  if (!consentimento) return res.status(400).json({ erro: 'É necessário aceitar a Política de Privacidade.' });
+  const r = await db.query(
+    `UPDATE membros SET nome=$1, telefone=$2, endereco=$3, data_nascimento=$4, sexo=$5,
+            consentimento_em=NOW(), cadastro_pendente=FALSE, cadastro_token=NULL
+      WHERE cadastro_token=$6 AND cadastro_pendente=TRUE RETURNING id`,
+    [nome.trim(), telefone || '', endereco || '', data_nascimento || null, sexo || null, req.params.token]
+  );
+  if (!r.rowCount) return res.status(404).json({ erro: 'Link inválido ou cadastro já concluído.' });
+  res.json({ ok: true });
 });
 
 module.exports = router;

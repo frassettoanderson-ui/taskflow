@@ -7,28 +7,28 @@
   <link rel="stylesheet" href="css/style.css" />
   <style>
     .disp-wrap { width:min(460px,94vw); margin:24px auto; }
-    .disp-card { background:var(--card,#fff); border-radius:16px; padding:22px 20px; box-shadow:0 6px 24px rgba(0,0,0,.08); }
+    .disp-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:22px 18px; box-shadow:var(--shadow-sm); }
     .disp-head { text-align:center; margin-bottom:6px; }
-    .disp-head h1 { font-size:20px; margin:8px 0 2px; }
-    .disp-head p { color:#6b6459; font-size:.9rem; margin:0; }
+    .disp-head h1 { font-size:20px; margin:8px 0 4px; color:var(--text); }
+    .disp-head p { color:var(--muted); font-size:.92rem; margin:0; line-height:1.45; }
     .disp-mes { margin-top:18px; }
-    .disp-mes h2 { font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:#9a9384; margin:0 0 8px; }
-    .disp-item { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--linha,#e6e2d8); border-radius:12px; margin-bottom:8px; cursor:pointer; transition:.12s; }
-    .disp-item.on { border-color:var(--accent,#c9a24a); background:rgba(201,162,74,.08); }
-    .disp-item input { width:20px; height:20px; accent-color:var(--accent,#c9a24a); flex:none; }
-    .disp-data { font-weight:700; font-size:1.02rem; }
-    .disp-sub { color:#6b6459; font-size:.85rem; }
+    .disp-mes h2 { font-size:.78rem; text-transform:uppercase; letter-spacing:.08em; color:var(--faint); margin:0 0 8px; }
+    label.disp-item { display:flex; flex-direction:row; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border-2);
+      border-radius:12px; margin-bottom:8px; cursor:pointer; transition:.12s; color:var(--text); background:var(--surface-2); }
+    label.disp-item.on { border-color:var(--verde); background:var(--verde-bg); }
+    .disp-item input { width:22px; height:22px; accent-color:var(--verde); flex:none; margin:0; }
     .disp-dia { text-align:center; min-width:44px; }
-    .disp-dia b { display:block; font-size:1.3rem; line-height:1; }
-    .disp-dia span { font-size:.72rem; text-transform:uppercase; color:#9a9384; }
+    .disp-dia b { display:block; font-size:1.35rem; line-height:1; color:var(--text); }
+    .disp-dia span { font-size:.7rem; text-transform:uppercase; color:var(--faint); }
     .disp-txt { flex:1; }
-    .disp-barra { position:sticky; bottom:0; background:linear-gradient(transparent,var(--bg,#f6f4ee) 30%); padding:14px 0 6px; margin-top:10px; text-align:center; }
+    .disp-sub { color:var(--muted); font-size:.88rem; }
+    .disp-barra { position:sticky; bottom:0; background:linear-gradient(transparent,var(--surface) 30%); padding:14px 0 6px; margin-top:10px; text-align:center; }
     .disp-barra button { width:100%; padding:13px; font-size:1rem; }
     #msg { text-align:center; margin-top:10px; font-weight:600; }
-    .disp-empty { text-align:center; color:#6b6459; padding:30px 0; }
+    .disp-empty { text-align:center; color:var(--muted); padding:30px 0; }
   </style>
 </head>
-<body class="tela-login" style="align-items:flex-start;background:var(--bg,#f6f4ee)">
+<body class="tela-login" style="align-items:flex-start">
   <div class="disp-wrap">
     <div class="disp-card">
       <div class="disp-head">
@@ -59,7 +59,12 @@
       catch (e) { document.getElementById('sub').textContent = 'Link inválido ou expirado.'; return; }
 
       document.getElementById('titulo').textContent = 'Olá, ' + d.membro.split(' ')[0] + '!';
-      document.getElementById('sub').textContent = 'Marque os cultos e eventos em que você PODE servir nos próximos 3 meses.';
+      if (!d.meses.length) {
+        document.getElementById('sub').textContent = 'Ainda não há mês aberto para marcar. Quando a liderança liberar, use este mesmo link.';
+        return;
+      }
+      const nomesMes = d.meses.map((m) => MESES[+m.slice(5) - 1]).join(' e ');
+      document.getElementById('sub').textContent = `Marque os dias em que você PODE servir em ${nomesMes}. Se não puder nenhum, é só salvar sem marcar.`;
       d.marcadas.forEach((x) => marcadas.add(x));
 
       // agrupa ocorrências por dia (pode ter mais de um culto no mesmo dia)
@@ -67,7 +72,7 @@
       d.ocorrencias.forEach((o) => (porDia[o.data] = porDia[o.data] || []).push(o));
       const dias = Object.keys(porDia).sort();
 
-      if (!dias.length) { document.getElementById('lista').innerHTML = '<p class="disp-empty">Nenhum culto ou evento cadastrado para os próximos meses.</p>'; return; }
+      if (!dias.length) { document.getElementById('lista').innerHTML = '<p class="disp-empty">Nenhum culto ou evento com o seu ministério neste período.</p>'; document.getElementById('barra').hidden = false; return; }
 
       // agrupa dias por mês
       let html = '', mesAtual = '';
@@ -106,7 +111,7 @@
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.erro);
-        msg.className = 'ok-msg'; msg.textContent = '✓ Salvo! Você marcou ' + d.total + ' data(s). Pode fechar.';
+        msg.className = 'ok-msg'; msg.textContent = d.total ? '✓ Salvo! Você marcou ' + d.total + (d.total === 1 ? ' dia' : ' dias') + '. Pode fechar.' : '✓ Salvo! Avisamos que você não pode servir nesse período.';
       } catch (e) { msg.className = 'erro'; msg.textContent = 'Erro ao salvar. Tente de novo.'; }
     });
 

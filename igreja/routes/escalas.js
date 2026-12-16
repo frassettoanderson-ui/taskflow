@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
+const { ocorrencias, anexarNecessidades, intervaloMes, mesValido } = require('../ocorrencias');
 const router = express.Router();
 
 const ig = (req) => req.session.usuario.igreja_id;
@@ -19,7 +20,9 @@ const addDias = (iso, n) => {
 // Lista ministérios com a contagem de membros
 router.get('/ministerios', async (req, res) => {
   const { rows } = await db.query(
-    `SELECT m.*, (SELECT COUNT(*) FROM ministerio_membros mm WHERE mm.ministerio_id = m.id) AS qtd_membros
+    `SELECT m.*, (SELECT COUNT(*) FROM ministerio_membros mm WHERE mm.ministerio_id = m.id) AS qtd_membros,
+            COALESCE((SELECT string_agg(me.nome, ', ' ORDER BY me.nome) FROM ministerio_membros mm
+                        JOIN membros me ON me.id=mm.membro_id WHERE mm.ministerio_id=m.id AND mm.lider), '') AS lideres
      FROM ministerios m WHERE m.igreja_id=$1 ORDER BY m.nome`,
     [ig(req)]
   );
@@ -33,14 +36,14 @@ router.get('/ministerios/:id', async (req, res) => {
   );
   if (!rows.length) return res.status(404).json({ erro: 'Ministério não encontrado' });
   const membros = await db.query(
-    `SELECT me.id, me.nome, me.telefone, me.conjuge_id, c.nome AS conjuge_nome,
+    `SELECT me.id, me.nome, me.telefone, me.conjuge_id, c.nome AS conjuge_nome, mm.lider, me.cadastro_pendente,
             COALESCE(array_agg(mf.funcao_id) FILTER (WHERE mf.funcao_id IS NOT NULL
               AND mf.funcao_id IN (SELECT id FROM funcoes WHERE ministerio_id=$1)), '{}') AS funcoes
      FROM ministerio_membros mm
      JOIN membros me ON me.id = mm.membro_id
      LEFT JOIN membros c ON c.id = me.conjuge_id
      LEFT JOIN membro_funcoes mf ON mf.membro_id = me.id
-     WHERE mm.ministerio_id=$1 GROUP BY me.id, c.nome ORDER BY me.nome`, [req.params.id]
+     WHERE mm.ministerio_id=$1 GROUP BY me.id, c.nome, mm.lider ORDER BY mm.lider DESC, me.nome`, [req.params.id]
   );
   const funcoes = await db.query('SELECT * FROM funcoes WHERE ministerio_id=$1 AND ativo=TRUE ORDER BY nome', [req.params.id]);
   res.json({ ...rows[0], membros: membros.rows, funcoes: funcoes.rows });
@@ -176,6 +179,7 @@ router.put('/ministerios/:id/membros', async (req, res) => {
   const idMin = req.params.id;
   const ids = Array.isArray(req.body.membros) ? req.body.membros.map(Number).filter(Boolean) : [];
   const funcMap = req.body.funcoes && typeof req.body.funcoes === 'object' ? req.body.funcoes : {};
+  const lideres = new Set((Array.isArray(req.body.lideres) ? req.body.lideres : []).map(Number));
   const dono = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [idMin, ig(req)]);
   if (!dono.rows.length) return res.status(404).json({ erro: 'Ministério não encontrado' });
   const funcOk = new Set((await db.query('SELECT id FROM funcoes WHERE ministerio_id=$1', [idMin])).rows.map((r) => r.id));
@@ -188,7 +192,7 @@ router.put('/ministerios/:id/membros', async (req, res) => {
     for (const mid of ids) {
       const ok = await client.query('SELECT 1 FROM membros WHERE id=$1 AND igreja_id=$2', [mid, ig(req)]);
       if (!ok.rows.length) continue;
-      await client.query('INSERT INTO ministerio_membros (ministerio_id, membro_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [idMin, mid]);
+      await client.query('INSERT INTO ministerio_membros (ministerio_id, membro_id, lider) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [idMin, mid, lideres.has(mid)]);
       const fns = Array.isArray(funcMap[mid]) ? funcMap[mid].map(Number).filter((f) => funcOk.has(f)) : [];
       for (const f of fns) {
         await client.query('INSERT INTO membro_funcoes (membro_id, funcao_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [mid, f]);
@@ -325,13 +329,13 @@ router.post('/eventos/:id/aplicar-banda', async (req, res) => {
 //  EVENTOS / CULTOS
 // ══════════════════════════════════════════════
 
-const DATADO = ['evento', 'culto_especial'];
-const norm = (t) => (DATADO.includes(t) ? t : 'evento');
+const TIPOS = ['culto', 'culto_especial', 'reuniao', 'evento'];
+const norm = (t) => (TIPOS.includes(t) ? t : 'evento');
 
 // Lista eventos DATADOS (evento | culto especial) do mês
 router.get('/eventos', async (req, res) => {
   const params = [ig(req)];
-  let where = `e.igreja_id=$1 AND e.tipo IN ('evento','culto_especial')`;
+  let where = `e.igreja_id=$1 AND e.culto_fixo_id IS NULL`;
   if (/^\d{4}-\d{2}$/.test(req.query.mes || '')) {
     params.push(req.query.mes + '-01');
     where += ` AND date_trunc('month', e.data) = date_trunc('month', $${params.length}::date)`;
@@ -377,14 +381,15 @@ router.get('/cultos-fixos', async (req, res) => {
 
 router.post('/cultos-fixos', async (req, res) => {
   const { titulo, dias, hora } = req.body;
+  const tipo = norm(req.body.tipo || 'culto');
   const lista = (Array.isArray(dias) ? dias : [dias]).map(Number).filter((d) => d >= 0 && d <= 6);
   if (!titulo || !titulo.trim()) return res.status(400).json({ erro: 'Informe o título' });
   if (!lista.length) return res.status(400).json({ erro: 'Selecione ao menos um dia da semana' });
   const criados = [];
   for (const d of [...new Set(lista)]) {
     const { rows } = await db.query(
-      `INSERT INTO cultos_fixos (igreja_id, titulo, dia_semana, hora) VALUES ($1,$2,$3,$4) RETURNING *`,
-      [ig(req), titulo.trim(), d, hora || '']
+      `INSERT INTO cultos_fixos (igreja_id, titulo, dia_semana, hora, tipo) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [ig(req), titulo.trim(), d, hora || '', tipo]
     );
     criados.push(rows[0]);
   }
@@ -394,9 +399,15 @@ router.post('/cultos-fixos', async (req, res) => {
 router.put('/cultos-fixos/:id', async (req, res) => {
   const { titulo, dia_semana, hora } = req.body;
   if (!titulo || !titulo.trim()) return res.status(400).json({ erro: 'Informe o título' });
+  const tipo = norm(req.body.tipo || 'culto');
   await db.query(
-    'UPDATE cultos_fixos SET titulo=$1, dia_semana=$2, hora=$3 WHERE id=$4 AND igreja_id=$5',
-    [titulo.trim(), Number(dia_semana), hora || '', req.params.id, ig(req)]
+    'UPDATE cultos_fixos SET titulo=$1, dia_semana=$2, hora=$3, tipo=$4 WHERE id=$5 AND igreja_id=$6',
+    [titulo.trim(), Number(dia_semana), hora || '', tipo, req.params.id, ig(req)]
+  );
+  // os dias futuros já criados deste fixo acompanham o nome/tipo/horário
+  await db.query(
+    'UPDATE eventos SET titulo=$1, hora=$2, tipo=$3 WHERE culto_fixo_id=$4 AND igreja_id=$5 AND data >= CURRENT_DATE',
+    [titulo.trim(), hora || '', tipo, req.params.id, ig(req)]
   );
   res.json({ ok: true });
 });
@@ -407,8 +418,8 @@ router.post('/cultos-fixos/:id/duplicar', async (req, res) => {
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `INSERT INTO cultos_fixos (igreja_id, titulo, dia_semana, hora)
-       SELECT igreja_id, LEFT(titulo || ' (cópia)', 120), dia_semana, hora FROM cultos_fixos
+      `INSERT INTO cultos_fixos (igreja_id, titulo, dia_semana, hora, tipo)
+       SELECT igreja_id, LEFT(titulo || ' (cópia)', 120), dia_semana, hora, tipo FROM cultos_fixos
         WHERE id=$1 AND igreja_id=$2 RETURNING *`,
       [req.params.id, ig(req)]
     );
@@ -426,6 +437,33 @@ router.post('/cultos-fixos/:id/duplicar', async (req, res) => {
   } finally { client.release(); }
 });
 
+// Excluir SÓ um dia de um evento fixo (ex.: domingo que cai no Natal). Apaga a escala daquele dia.
+router.post('/cultos-fixos/:id/excecao', async (req, res) => {
+  const data = req.body.data;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data || '')) return res.status(400).json({ erro: 'Data inválida' });
+  const fx = await db.query('SELECT 1 FROM cultos_fixos WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
+  if (!fx.rows.length) return res.status(404).json({ erro: 'Evento fixo não encontrado' });
+  await db.query('INSERT INTO culto_fixo_excecoes (culto_fixo_id, data) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.params.id, data]);
+  await db.query('DELETE FROM eventos WHERE culto_fixo_id=$1 AND data=$2 AND igreja_id=$3', [req.params.id, data, ig(req)]);
+  res.json({ ok: true });
+});
+// Dias excluídos (daqui pra frente) de um evento fixo
+router.get('/cultos-fixos/:id/excecoes', async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT to_char(x.data,'YYYY-MM-DD') AS data FROM culto_fixo_excecoes x JOIN cultos_fixos f ON f.id=x.culto_fixo_id
+      WHERE x.culto_fixo_id=$1 AND f.igreja_id=$2 AND x.data >= CURRENT_DATE ORDER BY x.data`, [req.params.id, ig(req)]
+  );
+  res.json(rows.map((r) => r.data));
+});
+// Volta um dia excluído
+router.delete('/cultos-fixos/:id/excecao/:data', async (req, res) => {
+  await db.query(
+    `DELETE FROM culto_fixo_excecoes x USING cultos_fixos f
+      WHERE x.culto_fixo_id=f.id AND f.id=$1 AND f.igreja_id=$2 AND x.data=$3`, [req.params.id, ig(req), req.params.data]
+  );
+  res.json({ ok: true });
+});
+
 router.delete('/cultos-fixos/:id', async (req, res) => {
   await db.query('DELETE FROM cultos_fixos WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   res.json({ ok: true });
@@ -437,6 +475,8 @@ router.post('/ocorrencia', async (req, res) => {
   if (!culto_fixo_id || !/^\d{4}-\d{2}-\d{2}$/.test(data || '')) return res.status(400).json({ erro: 'Dados inválidos' });
   const fx = await db.query('SELECT * FROM cultos_fixos WHERE id=$1 AND igreja_id=$2', [culto_fixo_id, ig(req)]);
   if (!fx.rows.length) return res.status(404).json({ erro: 'Culto fixo não encontrado' });
+  const ex = await db.query('SELECT 1 FROM culto_fixo_excecoes WHERE culto_fixo_id=$1 AND data=$2', [culto_fixo_id, data]);
+  if (ex.rows.length) return res.status(400).json({ erro: 'Este dia foi excluído do calendário.' });
   const ja = await db.query(
     'SELECT id FROM eventos WHERE igreja_id=$1 AND culto_fixo_id=$2 AND data=$3', [ig(req), culto_fixo_id, data]
   );
@@ -444,8 +484,8 @@ router.post('/ocorrencia', async (req, res) => {
   const f = fx.rows[0];
   const { rows } = await db.query(
     `INSERT INTO eventos (igreja_id, titulo, tipo, data, hora, culto_fixo_id)
-     VALUES ($1,$2,'culto_fixo',$3,$4,$5) RETURNING id`,
-    [ig(req), f.titulo, data, f.hora, culto_fixo_id]
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [ig(req), f.titulo, f.tipo || 'culto', data, f.hora, culto_fixo_id]
   );
   res.json({ id: rows[0].id });
 });
@@ -565,40 +605,19 @@ router.delete('/escala/:id', async (req, res) => {
 // ══════════════════════════════════════════════
 router.get('/calendario', async (req, res) => {
   const igId = ig(req);
-  const mes = /^\d{4}-\d{2}$/.test(req.query.mes || '') ? req.query.mes : new Date().toISOString().slice(0, 7);
-
-  // 1) eventos concretos do mês (datados + ocorrências de culto fixo já materializadas)
-  const { rows: concretos } = await db.query(
-    `SELECT e.id, e.titulo, e.tipo, e.hora, e.culto_fixo_id, to_char(e.data,'YYYY-MM-DD') AS data,
-            COALESCE(json_agg(json_build_object('ministerio', mi.nome, 'cor', mi.cor, 'membro', me.nome)
-              ORDER BY mi.nome, me.nome) FILTER (WHERE s.id IS NOT NULL), '[]') AS escalados
-     FROM eventos e
-     LEFT JOIN escalas s      ON s.evento_id = e.id
-     LEFT JOIN ministerios mi ON mi.id = s.ministerio_id
-     LEFT JOIN membros me     ON me.id = s.membro_id
-     WHERE e.igreja_id=$1 AND date_trunc('month', e.data) = date_trunc('month', ($2||'-01')::date)
-     GROUP BY e.id ORDER BY e.data, e.hora`,
-    [igId, mes]
-  );
-
-  // 2) regras de culto fixo → expande em ocorrências virtuais no mês (menos as já materializadas)
-  const { rows: fixos } = await db.query('SELECT * FROM cultos_fixos WHERE igreja_id=$1 AND ativo=TRUE', [igId]);
-  const materializado = new Set(concretos.filter((e) => e.culto_fixo_id).map((e) => e.culto_fixo_id + '|' + e.data));
-
-  const [ano, m] = mes.split('-').map(Number);
-  const diasNoMes = new Date(ano, m, 0).getDate();
-  const virtuais = [];
-  for (const f of fixos) {
-    for (let dia = 1; dia <= diasNoMes; dia++) {
-      if (new Date(ano, m - 1, dia).getDay() !== f.dia_semana) continue;
-      const data = `${mes}-${String(dia).padStart(2, '0')}`;
-      if (materializado.has(f.id + '|' + data)) continue;
-      virtuais.push({ id: null, fixo_id: f.id, titulo: f.titulo, tipo: 'culto_fixo', hora: f.hora, data, escalados: [] });
-    }
-  }
-
-  const eventos = [...concretos, ...virtuais].sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));
-  res.json({ mes, eventos });
+  const mes = mesValido(req.query.mes) ? req.query.mes : new Date().toISOString().slice(0, 7);
+  const [ini, fim] = intervaloMes(mes);
+  const occs = await ocorrencias(igId, ini, fim);
+  const ids = occs.filter((o) => o.id).map((o) => o.id);
+  const esc = ids.length ? (await db.query(
+    `SELECT s.evento_id, mi.nome AS ministerio, mi.cor, me.nome AS membro
+       FROM escalas s JOIN ministerios mi ON mi.id=s.ministerio_id JOIN membros me ON me.id=s.membro_id
+      WHERE s.evento_id = ANY($1) ORDER BY mi.nome, me.nome`, [ids]
+  )).rows : [];
+  const porEv = {};
+  esc.forEach((r) => (porEv[r.evento_id] = porEv[r.evento_id] || []).push({ ministerio: r.ministerio, cor: r.cor, membro: r.membro }));
+  const st = await db.query('SELECT status FROM escala_meses WHERE igreja_id=$1 AND mes=$2', [igId, mes]);
+  res.json({ mes, status: st.rows[0] ? st.rows[0].status : null, eventos: occs.map((o) => ({ ...o, escalados: o.id ? porEv[o.id] || [] : [] })) });
 });
 
 // ══════════════════════════════════════════════
@@ -608,7 +627,7 @@ router.get('/membros', async (req, res) => {
   const igId = ig(req);
   // membros que estão em >= 1 ministério
   const membros = await db.query(
-    `SELECT DISTINCT me.id, me.nome, me.telefone
+    `SELECT DISTINCT me.id, me.nome, me.telefone, me.cadastro_pendente
      FROM membros me JOIN ministerio_membros mm ON mm.membro_id = me.id
      JOIN ministerios mi ON mi.id = mm.ministerio_id
      WHERE me.igreja_id=$1 ORDER BY me.nome`, [igId]
@@ -631,6 +650,42 @@ router.get('/membros', async (req, res) => {
   mins.rows.forEach((r) => porMembro[r.membro_id]?.ministerios.push({ nome: r.nome, cor: r.cor }));
   prox.rows.forEach((r) => porMembro[r.membro_id]?.proximas.push(r));
   res.json(Object.values(porMembro));
+});
+
+// ── Pré-cadastro: o líder cria a pessoa com nome + telefone e manda o link pra ela completar ──
+const somenteDigitos = (t) => String(t || '').replace(/\D/g, '');
+router.post('/membros/pre-cadastro', async (req, res) => {
+  const igId = ig(req);
+  const nome = String(req.body.nome || '').trim();
+  const telefone = String(req.body.telefone || '').trim();
+  if (!nome) return res.status(400).json({ erro: 'Informe o nome' });
+  if (somenteDigitos(telefone).length < 10) return res.status(400).json({ erro: 'Informe o telefone com DDD' });
+  const dup = await db.query(
+    `SELECT id, nome FROM membros WHERE igreja_id=$1 AND regexp_replace(coalesce(telefone,''),'\\D','','g') = $2 LIMIT 1`,
+    [igId, somenteDigitos(telefone)]
+  );
+  if (dup.rows.length) return res.status(409).json({ erro: `Este telefone já é de ${dup.rows[0].nome}. Busque por esse nome.`, membro_id: dup.rows[0].id });
+  const token = crypto.randomBytes(16).toString('hex');
+  const { rows } = await db.query(
+    `INSERT INTO membros (igreja_id, nome, telefone, origem, cadastro_pendente, cadastro_token)
+     VALUES ($1,$2,$3,'pre_cadastro',TRUE,$4) RETURNING id, nome, telefone, cadastro_pendente`,
+    [igId, nome, telefone, token]
+  );
+  const minId = Number(req.body.ministerio_id);
+  if (minId) {
+    const okMin = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [minId, igId]);
+    if (okMin.rows.length) await db.query('INSERT INTO ministerio_membros (ministerio_id, membro_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [minId, rows[0].id]);
+  }
+  res.status(201).json({ ...rows[0], token });
+});
+// Link pra pessoa completar o cadastro (só enquanto estiver pendente)
+router.post('/membros/:id/link-cadastro', async (req, res) => {
+  const m = await db.query('SELECT cadastro_pendente, cadastro_token FROM membros WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
+  if (!m.rows.length) return res.status(404).json({ erro: 'Membro não encontrado' });
+  if (!m.rows[0].cadastro_pendente) return res.status(400).json({ erro: 'Esta pessoa já completou o cadastro.' });
+  let token = m.rows[0].cadastro_token;
+  if (!token) { token = crypto.randomBytes(16).toString('hex'); await db.query('UPDATE membros SET cadastro_token=$1 WHERE id=$2', [token, req.params.id]); }
+  res.json({ token });
 });
 
 // ── Token público do membro (link de disponibilidade) ──
@@ -749,6 +804,228 @@ router.post('/eventos/:id/gerar', async (req, res) => {
   }
 
   res.json({ ok: true, escalados: add, faltando: semGente });
+});
+
+// ══════════════════════════════════════════════
+//  ESCALAR O MÊS
+//  1) pastor libera o mês → 2) cada pessoa marca os dias que pode →
+//  3) quando todos responderam, o líder gera a escala do mês inteiro,
+//     equilibrando quantas vezes cada um serve (somando todos os ministérios).
+// ══════════════════════════════════════════════
+const podeLiberar = (u) => u.super_admin || u.papel === 'admin' || u.papel === 'pastor';
+
+// Dados do mês: ocorrências do mês, quem precisa responder, e a escala (se já gerada)
+async function dadosDoMes(igId, mes) {
+  const [ini, fim] = intervaloMes(mes);
+  const st = (await db.query('SELECT * FROM escala_meses WHERE igreja_id=$1 AND mes=$2', [igId, mes])).rows[0] || null;
+  const occs = await anexarNecessidades(igId, await ocorrencias(igId, ini, fim));
+  const minIds = [...new Set(occs.flatMap((o) => o.nec.map((n) => n.ministerio_id)))];
+  // pessoas dos ministérios que vão atuar no mês
+  const pessoas = minIds.length ? (await db.query(
+    `SELECT me.id, me.nome, me.telefone, me.conjuge_id, me.cadastro_pendente,
+            json_agg(json_build_object('id', mi.id, 'nome', mi.nome, 'cor', mi.cor) ORDER BY mi.nome) AS ministerios
+       FROM ministerio_membros mm JOIN membros me ON me.id=mm.membro_id JOIN ministerios mi ON mi.id=mm.ministerio_id
+      WHERE mi.igreja_id=$1 AND mi.id = ANY($2) AND me.ativo=TRUE
+      GROUP BY me.id ORDER BY me.nome`, [igId, minIds]
+  )).rows : [];
+  const resp = {};
+  (await db.query('SELECT membro_id, pelo_lider FROM disponibilidade_respostas WHERE igreja_id=$1 AND mes=$2', [igId, mes]))
+    .rows.forEach((r) => (resp[r.membro_id] = r));
+  const dias = {};
+  (await db.query(`SELECT membro_id, to_char(data,'YYYY-MM-DD') AS data FROM disponibilidades WHERE igreja_id=$1 AND data BETWEEN $2 AND $3`, [igId, ini, fim]))
+    .rows.forEach((r) => (dias[r.membro_id] = dias[r.membro_id] || []).push(r.data));
+  return { st, occs, pessoas, resp, dias, ini, fim };
+}
+
+router.get('/meses/:mes', async (req, res) => {
+  const igId = ig(req), mes = req.params.mes;
+  if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
+  const { st, occs, pessoas, resp, dias } = await dadosDoMes(igId, mes);
+  // escala atual das ocorrências já criadas
+  const ids = occs.filter((o) => o.id).map((o) => o.id);
+  const esc = ids.length ? (await db.query(
+    `SELECT s.evento_id, s.funcao_id, s.membro_id, s.auto, me.nome AS membro
+       FROM escalas s JOIN membros me ON me.id=s.membro_id WHERE s.evento_id = ANY($1) ORDER BY me.nome`, [ids]
+  )).rows : [];
+  const qtdNoMes = {};
+  esc.forEach((r) => (qtdNoMes[r.membro_id] = (qtdNoMes[r.membro_id] || 0) + 1));
+  res.json({
+    mes, status: st ? st.status : 'fechado',
+    liberado_por: st ? st.liberado_por : '', liberado_em: st ? st.liberado_em : null, gerado_em: st ? st.gerado_em : null,
+    pode_liberar: podeLiberar(req.session.usuario),
+    ocorrencias: occs.map((o) => ({
+      id: o.id, fixo_id: o.fixo_id, titulo: o.titulo, tipo: o.tipo, hora: o.hora, data: o.data,
+      vagas: o.nec.map((n) => ({ funcao_id: n.funcao_id, funcao: n.funcao, casal: n.casal, quantidade: n.quantidade,
+        ministerio_id: n.ministerio_id, ministerio: n.ministerio, cor: n.cor,
+        pessoas: esc.filter((s) => s.evento_id === o.id && s.funcao_id === n.funcao_id).map((s) => s.membro) })),
+    })),
+    pessoas: pessoas.map((p) => ({
+      id: p.id, nome: p.nome, telefone: p.telefone, ministerios: p.ministerios, cadastro_pendente: p.cadastro_pendente,
+      respondeu: !!resp[p.id], pelo_lider: !!(resp[p.id] && resp[p.id].pelo_lider),
+      dias: (dias[p.id] || []).length, escalas: qtdNoMes[p.id] || 0,
+    })),
+  });
+});
+
+router.post('/meses/:mes/liberar', async (req, res) => {
+  const u = req.session.usuario, mes = req.params.mes;
+  if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
+  if (!podeLiberar(u)) return res.status(403).json({ erro: 'Só o pastor (ou administrador) libera o mês.' });
+  await db.query(
+    `INSERT INTO escala_meses (igreja_id, mes, status, liberado_por) VALUES ($1,$2,'aberto',$3) ON CONFLICT (igreja_id, mes) DO NOTHING`,
+    [u.igreja_id, mes, u.nome || '']
+  );
+  res.json({ ok: true });
+});
+
+// Líder marca que a pessoa não vai servir neste mês (conta como respondido, sem dias)
+router.post('/meses/:mes/sem-dias/:membro', async (req, res) => {
+  const igId = ig(req), mes = req.params.mes;
+  if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
+  const m = await db.query('SELECT 1 FROM membros WHERE id=$1 AND igreja_id=$2', [req.params.membro, igId]);
+  if (!m.rows.length) return res.status(404).json({ erro: 'Membro não encontrado' });
+  const [ini, fim] = intervaloMes(mes);
+  await db.query('DELETE FROM disponibilidades WHERE membro_id=$1 AND data BETWEEN $2 AND $3', [req.params.membro, ini, fim]);
+  await db.query(
+    `INSERT INTO disponibilidade_respostas (igreja_id, membro_id, mes, pelo_lider) VALUES ($1,$2,$3,TRUE)
+     ON CONFLICT (membro_id, mes) DO UPDATE SET pelo_lider=TRUE, respondido_em=NOW()`, [igId, req.params.membro, mes]
+  );
+  res.json({ ok: true });
+});
+
+// Gera a escala do mês inteiro (refaz só o que foi gerado automático; o manual fica)
+router.post('/meses/:mes/gerar', async (req, res) => {
+  const igId = ig(req), mes = req.params.mes;
+  if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
+  const { st, occs: todas, pessoas, resp, dias } = await dadosDoMes(igId, mes);
+  if (!st) return res.status(400).json({ erro: 'O mês ainda não foi liberado pelo pastor.' });
+  const occs = todas.filter((o) => o.nec.length);
+  if (!occs.length) return res.status(400).json({ erro: 'Nenhum culto/evento deste mês tem ministérios configurados.' });
+  const pend = pessoas.filter((p) => !resp[p.id]);
+  if (pend.length) return res.status(400).json({ erro: `Ainda falta ${pend.length} pessoa(s) marcar os dias.`, pendentes: pend.map((p) => p.nome) });
+
+  const pessoaIds = new Set(pessoas.map((p) => p.id));
+  const disp = {}; Object.entries(dias).forEach(([mid, ds]) => (disp[mid] = new Set(ds)));
+  const podeDia = (mid, data) => (disp[mid] && disp[mid].has(data));
+
+  // quem faz cada função (membro do ministério + tem a função)
+  const aptos = {};
+  (await db.query(
+    `SELECT mf.funcao_id, me.id, me.conjuge_id FROM membro_funcoes mf
+       JOIN funcoes f ON f.id=mf.funcao_id JOIN membros me ON me.id=mf.membro_id
+       JOIN ministerio_membros mm ON mm.membro_id=me.id AND mm.ministerio_id=f.ministerio_id
+      WHERE f.igreja_id=$1 AND me.ativo=TRUE`, [igId]
+  )).rows.forEach((r) => (aptos[r.funcao_id] = aptos[r.funcao_id] || []).push(r));
+  // histórico (desempate leve: quem serviu menos no geral)
+  const hist = {};
+  (await db.query('SELECT membro_id, COUNT(*)::int AS n FROM escalas WHERE igreja_id=$1 GROUP BY membro_id', [igId]))
+    .rows.forEach((r) => (hist[r.membro_id] = r.n));
+
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    // cria os dias dos eventos fixos que ainda são "virtuais"
+    for (const o of occs) {
+      if (o.id) continue;
+      const { rows } = await client.query(
+        `INSERT INTO eventos (igreja_id, titulo, tipo, data, hora, culto_fixo_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [igId, o.titulo, o.tipo, o.data, o.hora, o.fixo_id]
+      );
+      o.id = rows[0].id;
+    }
+    const [ini, fim] = intervaloMes(mes);
+    // refaz só o automático do mês
+    await client.query(
+      `DELETE FROM escalas s USING eventos e WHERE s.evento_id=e.id AND e.igreja_id=$1 AND e.data BETWEEN $2 AND $3 AND s.auto=TRUE`,
+      [igId, ini, fim]
+    );
+    // o que já está escalado (manual/bandas) conta no equilíbrio
+    const ja = (await client.query(
+      `SELECT s.evento_id, s.funcao_id, s.membro_id, s.ministerio_id, to_char(e.data,'YYYY-MM-DD') AS data
+         FROM escalas s JOIN eventos e ON e.id=s.evento_id WHERE e.igreja_id=$1 AND e.data BETWEEN $2 AND $3`, [igId, ini, fim]
+    )).rows;
+    const ocupado = new Set(), noMes = {}, noMin = {}, preenchido = {};
+    const marca = (mid, data, minId) => {
+      ocupado.add(mid + '|' + data); noMes[mid] = (noMes[mid] || 0) + 1;
+      noMin[mid + '|' + minId] = (noMin[mid + '|' + minId] || 0) + 1;
+    };
+    ja.forEach((r) => { marca(r.membro_id, r.data, r.ministerio_id); preenchido[r.evento_id + '|' + r.funcao_id] = (preenchido[r.evento_id + '|' + r.funcao_id] || 0) + 1; });
+    // dias ainda livres de cada pessoa (quem tem menos dias livres tem prioridade no empate)
+    const livres = (mid) => [...(disp[mid] || [])].filter((d) => !ocupado.has(mid + '|' + d)).length;
+
+    // vagas a preencher (casal = 1 vaga que leva os dois)
+    let vagas = [];
+    for (const o of occs) for (const n of o.nec) {
+      const alvo = n.quantidade * (n.casal ? 2 : 1);
+      const falta = alvo - (preenchido[o.id + '|' + n.funcao_id] || 0);
+      const unid = n.casal ? Math.ceil(falta / 2) : falta;
+      for (let i = 0; i < unid; i++) vagas.push({ o, n });
+    }
+
+    const candidatos = (v) => {
+      const d = v.o.data;
+      return (aptos[v.n.funcao_id] || []).filter((p) => {
+        if (!podeDia(p.id, d) || ocupado.has(p.id + '|' + d)) return false;
+        if (!v.n.casal) return true;
+        const c = p.conjuge_id;
+        if (!c || ocupado.has(c + '|' + d)) return false;
+        return podeDia(c, d) || !pessoaIds.has(c);   // cônjuge que não foi consultado acompanha
+      });
+    };
+    // ministérios em que cada pessoa pode atuar neste mês (pra dividir quem serve em mais de um)
+    const minsDe = {};
+    for (const o of occs) for (const n of o.nec) for (const a of aptos[n.funcao_id] || []) (minsDe[a.id] = minsDe[a.id] || new Set()).add(n.ministerio_id);
+    // quanto a pessoa já está "pendendo" pra este ministério em relação aos outros dela
+    const desvio = (pid, minId) => {
+      const outros = [...(minsDe[pid] || [])].filter((m) => m !== minId);
+      if (!outros.length) return 0;
+      return Math.max(0, (noMin[pid + '|' + minId] || 0) - Math.min(...outros.map((m) => noMin[pid + '|' + m] || 0)));
+    };
+    const nota = (p, v) => {
+      const c = v.n.casal ? p.conjuge_id : null;
+      const dv = desvio(p.id, v.n.ministerio_id);
+      return [
+        (noMes[p.id] || 0) + (c ? noMes[c] || 0 : 0) + dv,     // 1º: quem serviu menos no mês (+ peso de repetir o mesmo ministério)
+        dv,                                                    // 2º: divide entre os ministérios da pessoa
+        noMin[p.id + '|' + v.n.ministerio_id] || 0,            // 3º: menos vezes neste ministério
+        livres(p.id),                                          // 4º: quem tem menos dias livres
+        hist[p.id] || 0,                                       // 5º: histórico geral
+        p.id,
+      ];
+    };
+    const menor = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
+
+    const faltando = {}; let escalados = 0;
+    const inserir = (mid, v) => client.query(
+      `INSERT INTO escalas (igreja_id, evento_id, ministerio_id, membro_id, funcao_id, auto) VALUES ($1,$2,$3,$4,$5,TRUE)
+       ON CONFLICT DO NOTHING`, [igId, v.o.id, v.n.ministerio_id, mid, v.n.funcao_id]
+    );
+    while (vagas.length) {
+      // a vaga mais difícil primeiro (menos gente que pode)
+      let melhorI = -1, melhorC = null;
+      for (let i = 0; i < vagas.length; i++) {
+        const c = candidatos(vagas[i]);
+        if (melhorC === null || c.length < melhorC.length) { melhorI = i; melhorC = c; if (!c.length) break; }
+      }
+      const v = vagas.splice(melhorI, 1)[0];
+      if (!melhorC.length) {
+        const k = v.o.id + '|' + v.n.funcao_id;
+        faltando[k] = faltando[k] || { data: v.o.data, titulo: v.o.titulo, hora: v.o.hora, ministerio: v.n.ministerio, funcao: v.n.funcao, faltam: 0 };
+        faltando[k].faltam += v.n.casal ? 2 : 1;
+        continue;
+      }
+      let esc = melhorC[0], escN = nota(esc, v);
+      for (const p of melhorC.slice(1)) { const n = nota(p, v); if (menor(n, escN)) { esc = p; escN = n; } }
+      await inserir(esc.id, v); marca(esc.id, v.o.data, v.n.ministerio_id); escalados++;
+      if (v.n.casal) { await inserir(esc.conjuge_id, v); marca(esc.conjuge_id, v.o.data, v.n.ministerio_id); escalados++; }
+    }
+    await client.query(`UPDATE escala_meses SET status='escalado', gerado_em=NOW() WHERE igreja_id=$1 AND mes=$2`, [igId, mes]);
+    await client.query('COMMIT');
+    res.json({ ok: true, escalados, faltando: Object.values(faltando) });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error(e); res.status(500).json({ erro: 'Erro ao gerar a escala do mês' });
+  } finally { client.release(); }
 });
 
 module.exports = router;

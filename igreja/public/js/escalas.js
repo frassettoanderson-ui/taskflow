@@ -8,6 +8,7 @@
   TITULOS['escalas-membros'] = 'Membros dos Ministérios';
   TITULOS['escalas-eventos'] = 'Eventos e Cultos';
   TITULOS['escalas-config'] = 'Configurar culto / evento';
+  TITULOS['escalas-escalar'] = 'Escalar o mês';
   let configAlvo = null;   // { fixo: id } ou { evento: id } — qual a tela de configuração abre
 
   const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -19,12 +20,15 @@
   const proxMes = (mes, d) => { const [a, m] = mes.split('-').map(Number); const x = new Date(a, m - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
   const addDiasISO = (iso, n) => { const [a, m, d] = iso.split('-').map(Number); const x = new Date(Date.UTC(a, m - 1, d + n)); return x.toISOString().slice(0, 10); };
   const TIPO = {
-    culto_fixo:     { nome: 'Culto fixo',     cor: '#fbbf24', cls: 'tag-fixo' },
-    evento:         { nome: 'Evento',         cor: '#93a4b8', cls: 'tag-evento' },
+    culto:          { nome: 'Culto',          cor: '#fbbf24', cls: 'tag-fixo' },
     culto_especial: { nome: 'Culto especial', cor: '#a78bfa', cls: 'tag-especial' },
+    reuniao:        { nome: 'Reunião',        cor: '#34d399', cls: 'tag-reuniao' },
+    evento:         { nome: 'Evento',         cor: '#93a4b8', cls: 'tag-evento' },
   };
-  const tipoInfo = (t) => TIPO[t] || TIPO.evento;
+  const tipoInfo = (t) => TIPO[t === 'culto_fixo' ? 'culto' : t] || TIPO.evento;
   const tipoTag = (t) => { const i = tipoInfo(t); return `<span class="tag-tipo ${i.cls}">${i.nome}</span>`; };
+  const fixoTag = '<span class="tag-semanal" title="Repete toda semana">↻ toda semana</span>';
+  const optTipos = (sel) => Object.entries(TIPO).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v.nome}</option>`).join('');
   const DIASEM = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
 
   // ══════════════════════════════════════════════
@@ -70,6 +74,7 @@
       const mins = await getJSON('escalas/ministerios');
       document.getElementById('lista-min').innerHTML = tabela(mins, [
         ['Ministério', (m) => `<span class="min-dot" style="background:${esc(m.cor)}"></span> <b>${esc(m.nome)}</b>${m.descricao ? `<div class="sub-txt">${esc(m.descricao)}</div>` : ''}`],
+        ['Líderes', (m) => m.lideres ? esc(m.lideres) : '<span class="sub-txt">— defina em Membros</span>'],
         ['Membros', (m) => `${m.qtd_membros}`],
         ['', (m) => `<button class="acao-link" data-funcoes="${m.id}">Funções</button>
                      <button class="acao-link" data-membros="${m.id}">Membros</button>
@@ -166,6 +171,8 @@
       const funcoes = det.funcoes || [];
       const temCasal = funcoes.some((f) => f.casal);
       const equipe = det.membros.map((m) => m.id);
+      const lideres = new Set(det.membros.filter((m) => m.lider).map((m) => m.id));
+      det.membros.forEach((m) => { if (!porId[m.id]) porId[m.id] = m; });   // pré-cadastros também
       const fnDe = {}; det.membros.forEach((m) => (fnDe[m.id] = new Set((m.funcoes || []).map(Number))));
       const conj = {}; todos.forEach((m) => { if (m.conjuge_id) conj[m.id] = m.conjuge_id; });
 
@@ -185,8 +192,10 @@
         document.getElementById('mb-cont').textContent = equipe.length + (equipe.length === 1 ? ' pessoa' : ' pessoas');
         document.getElementById('mb-equipe').innerHTML = equipe.length
           ? equipe.map((mid) => `<div class="mb2-item mb2-item-col">
-               <div class="mb2-row"><span>${esc(porId[mid] ? porId[mid].nome : '—')}</span>
-                 <button class="mb2-rem" data-rem="${mid}" title="Remover">✕</button></div>
+               <div class="mb2-row"><span>${esc(porId[mid] ? porId[mid].nome : '—')}
+                   ${porId[mid] && porId[mid].cadastro_pendente ? `<button type="button" class="tag-pendente" data-linkcad="${mid}" title="Reenviar o link do cadastro">cadastro pendente · 🔗 link</button>` : ''}</span>
+                 <span class="mb2-acoes"><button type="button" class="lider-chip ${lideres.has(mid) ? 'on' : ''}" data-lider="${mid}" title="Líder do ministério">★ Líder</button>
+                 <button class="mb2-rem" data-rem="${mid}" title="Remover">✕</button></span></div>
                ${funcoes.length ? `<div class="mb2-funcs">${funcoes.map((f) => `<button type="button" class="fn-chip ${(fnDe[mid] || new Set()).has(f.id) ? 'on' : ''}" data-m="${mid}" data-f="${f.id}">${esc(f.nome)}</button>`).join('')}</div>` : ''}
                ${temCasal ? `<div class="mb2-conj">💍 ${conj[mid] && porId[conj[mid]] ? esc(porId[conj[mid]].nome) : '<span class="sub-txt">sem cônjuge</span>'} <button type="button" class="acao-link" data-conj="${mid}">${conj[mid] ? 'trocar' : 'definir'}</button></div>` : ''}
              </div>`).join('')
@@ -202,6 +211,16 @@
           b.classList.toggle('on');
         }));
         el.querySelectorAll('[data-conj]').forEach((b) => b.addEventListener('click', () => escolherConjuge(Number(b.dataset.conj))));
+        el.querySelectorAll('[data-lider]').forEach((b) => b.addEventListener('click', () => {
+          const mid = Number(b.dataset.lider);
+          if (lideres.has(mid)) lideres.delete(mid); else lideres.add(mid);
+          b.classList.toggle('on');
+        }));
+        el.querySelectorAll('[data-linkcad]').forEach((b) => b.addEventListener('click', async () => {
+          const r = await api('escalas/membros/' + b.dataset.linkcad + '/link-cadastro', { method: 'POST' });
+          const d = await r.json(); if (!r.ok) { alert(d.erro || 'Erro'); return; }
+          linkCadastro(porId[b.dataset.linkcad].nome, d.token, porId[b.dataset.linkcad].telefone);
+        }));
       };
 
       // escolhe/troca o cônjuge (grava na hora, é global do membro)
@@ -236,10 +255,13 @@
         const box = document.getElementById('mb-result');
         if (!f) { box.hidden = true; box.innerHTML = ''; return; }
         const achados = todos.filter((m) => !equipe.includes(m.id) && m.nome.toLowerCase().includes(f)).slice(0, 30);
+        const digitado = document.getElementById('mb-busca').value.trim();
         box.hidden = false;
-        box.innerHTML = achados.length
+        box.innerHTML = (achados.length
           ? achados.map((m) => `<button class="mb2-add" data-add="${m.id}"><span>${esc(m.nome)}</span><span class="mb2-plus">+ adicionar</span></button>`).join('')
-          : '<div class="mb2-vazio">Nenhum membro encontrado.</div>';
+          : '<div class="mb2-vazio">Ninguém com esse nome na igreja.</div>')
+          + `<button class="mb2-add cfg-criar" data-pre="1"><span>＋ Não é membro ainda? Pré-cadastrar <b>“${esc(digitado)}”</b></span><span class="mb2-plus">nome + telefone</span></button>`;
+        box.querySelector('[data-pre]').addEventListener('click', () => preCadastrar(digitado));
         box.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
           const mid = Number(b.dataset.add);
           if (!equipe.includes(mid)) equipe.push(mid);
@@ -248,10 +270,40 @@
         }));
       };
 
+      // pessoa sem cadastro: o líder põe nome + telefone; gera link pra ela completar
+      function preCadastrar(nome) {
+        const { fechar: fechar2 } = abrirModal('Pré-cadastro', `
+          <p class="desc">A pessoa entra no ministério agora e recebe um link para completar o cadastro de membro.</p>
+          <form id="pc-f" class="form-grid">
+            <label>Nome *<input type="text" id="pc-nome" value="${esc(nome)}" required></label>
+            <label>Telefone (WhatsApp) *<input type="text" id="pc-tel" inputmode="numeric" maxlength="16" placeholder="(48) 99999-9999" required></label>
+            <div class="linha"><button type="submit" id="pc-ok">Pré-cadastrar e gerar link</button></div>
+            <p id="pc-msg" class="erro"></p>
+          </form>`);
+        const tel = document.getElementById('pc-tel');
+        tel.addEventListener('input', () => {
+          const d = tel.value.replace(/\D/g, '').slice(0, 11);
+          tel.value = !d ? '' : d.length <= 2 ? '(' + d : d.length <= 6 ? `(${d.slice(0, 2)}) ${d.slice(2)}`
+            : d.length <= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+        });
+        setTimeout(() => (nome ? tel : document.getElementById('pc-nome')).focus(), 30);
+        document.getElementById('pc-f').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const bt = document.getElementById('pc-ok'); bt.disabled = true;
+          const r = await api('escalas/membros/pre-cadastro', { method: 'POST', body: JSON.stringify({
+            nome: document.getElementById('pc-nome').value, telefone: tel.value, ministerio_id: id }) });
+          const d = await r.json(); bt.disabled = false;
+          if (!r.ok) { document.getElementById('pc-msg').textContent = d.erro || 'Erro'; return; }
+          porId[d.id] = d; todos.push(d); equipe.push(d.id);
+          document.getElementById('mb-busca').value = ''; buscar(); pintarEquipe();
+          fechar2(); linkCadastro(d.nome, d.token, d.telefone);
+        });
+      }
+
       document.getElementById('mb-busca').addEventListener('input', buscar);
       document.getElementById('mb-salvar').addEventListener('click', async () => {
         const funcMap = {}; equipe.forEach((mid) => { funcMap[mid] = [...(fnDe[mid] || [])]; });
-        const r = await api('escalas/ministerios/' + id + '/membros', { method: 'PUT', body: JSON.stringify({ membros: equipe, funcoes: funcMap }) });
+        const r = await api('escalas/ministerios/' + id + '/membros', { method: 'PUT', body: JSON.stringify({ membros: equipe, funcoes: funcMap, lideres: equipe.filter((m) => lideres.has(m)) }) });
         if (!r.ok) { document.getElementById('mb-msg').textContent = 'Erro ao salvar'; return; }
         fechar(); listar();
       });
@@ -336,16 +388,13 @@
       <form id="fev" class="form-grid">
         <div class="linha">
           <label class="cresce">Título *<input type="text" id="ev-titulo" required placeholder="Culto de Domingo, Santa Ceia..."></label>
-          <label>Tipo<select id="ev-tipo">
-            <option value="culto_fixo">Culto fixo</option>
-            <option value="evento">Evento</option>
-            <option value="culto_especial">Culto especial</option>
-          </select></label>
+          <label>Tipo<select id="ev-tipo">${optTipos('culto')}</select></label>
         </div>
+        <label class="check-linha"><input type="checkbox" id="ev-repete" checked> <b>Fixo</b>: repete toda semana (ex.: culto de domingo)</label>
         <div id="ev-fixo">
           <label>Dias da semana *</label>
           <div class="dias-semana" id="ev-dias">${DIAS.map((d, i) => `<label class="dia-chip"><input type="checkbox" value="${i}"><span>${d}</span></label>`).join('')}</div>
-          <p class="desc">O culto fixo aparece toda semana, em todos os meses, nos dias marcados.</p>
+          <p class="desc">Aparece toda semana, em todos os meses, nos dias marcados. Para tirar um dia só (ex.: Natal), exclua aquele dia no Calendário.</p>
         </div>
         <div class="linha" id="ev-datado" style="display:none">
           <label>Data *<input type="date" id="ev-data"></label>
@@ -363,12 +412,12 @@
       </form>
     </div>
     <div class="painel">
-      <h2>Cultos fixos</h2>
+      <h2>Fixos (toda semana)</h2>
       <div id="lista-fixos"></div>
     </div>
     <div class="painel">
       <div class="toolbar toolbar-mes">
-        <b>Eventos e cultos especiais</b>
+        <b>Avulsos (com data)</b>
         <span style="flex:1"></span>
         <button class="pequeno" id="mes-ant">‹</button>
         <b id="mes-lbl"></b>
@@ -378,15 +427,16 @@
     </div>`;
 
     const sinc = () => {
-      const t = document.getElementById('ev-tipo').value;
-      const fixo = t === 'culto_fixo';
+      const fixo = document.getElementById('ev-repete').checked;
       document.getElementById('ev-fixo').style.display = fixo ? '' : 'none';
       document.getElementById('ev-datado').style.display = fixo ? 'none' : '';
       document.getElementById('ev-obs-lbl').style.display = fixo ? 'none' : '';
       const dt = document.getElementById('ev-data');
       if (!fixo && !dt.value) dt.value = hojeISOlocal();
     };
-    document.getElementById('ev-tipo').addEventListener('change', sinc);
+    document.getElementById('ev-repete').addEventListener('change', sinc);
+    // culto costuma ser fixo; os outros tipos costumam ter data
+    document.getElementById('ev-tipo').addEventListener('change', (e) => { document.getElementById('ev-repete').checked = e.target.value === 'culto'; sinc(); });
     sinc();
 
     // Seleção de ministérios: busca → clica → vai pra lista embaixo
@@ -455,10 +505,11 @@
       const hora = document.getElementById('ev-hora').value;
       const itens = coletarVagas();
       let r;
-      if (tipo === 'culto_fixo') {
+      const fixo = document.getElementById('ev-repete').checked;
+      if (fixo) {
         const dias = [...document.querySelectorAll('#ev-dias input:checked')].map((c) => Number(c.value));
         if (!dias.length) { msg.className = 'erro'; msg.textContent = 'Marque ao menos um dia da semana.'; return; }
-        r = await api('escalas/cultos-fixos', { method: 'POST', body: JSON.stringify({ titulo, dias, hora }) });
+        r = await api('escalas/cultos-fixos', { method: 'POST', body: JSON.stringify({ titulo, tipo, dias, hora }) });
       } else {
         r = await api('escalas/eventos', { method: 'POST', body: JSON.stringify({
           titulo, tipo, data: document.getElementById('ev-data').value, hora,
@@ -468,7 +519,7 @@
       if (!r.ok) { msg.className = 'erro'; msg.textContent = d.erro; return; }
       // grava as vagas do que acabou de ser criado
       if (itens.length) {
-        if (tipo === 'culto_fixo') {
+        if (fixo) {
           await Promise.all((d.ids || []).map((cfid) => api('escalas/necessidades', { method: 'PUT', body: JSON.stringify({ culto_fixo_id: cfid, itens }) })));
         } else if (d.id) {
           await api('escalas/necessidades', { method: 'PUT', body: JSON.stringify({ evento_id: d.id, itens }) });
@@ -476,6 +527,7 @@
       }
       if (d.data) mes = d.data.slice(0, 7);
       document.getElementById('fev').reset();
+      document.getElementById('ev-repete').checked = true;
       selMin.length = 0;
       const selBox = document.getElementById('evm-sel'); if (selBox) selBox.innerHTML = '<p class="vazio" style="margin:4px 0">Nenhum ministério selecionado. Busque acima.</p>';
       const buscaBox = document.getElementById('evm-busca'); if (buscaBox) buscaBox.value = '';
@@ -493,13 +545,13 @@
       // cultos fixos (regras)
       const fixos = await getJSON('escalas/cultos-fixos');
       document.getElementById('lista-fixos').innerHTML = tabela(fixos, [
-        ['Culto', (f) => `${esc(f.titulo)} ${tipoTag('culto_fixo')}`],
+        ['Nome', (f) => `${esc(f.titulo)} ${tipoTag(f.tipo)}`],
         ['Dia da semana', (f) => DIASEM[f.dia_semana]],
         ['Horário', (f) => f.hora || '—'],
         ['', (f) => `<span data-abrirfixo="${f.id}" hidden></span>
                      <button class="acao-link" data-dupfixo="${f.id}">⧉ Duplicar</button>
                      <button class="acao-link acao-del" data-delfixo="${f.id}">✕ Excluir</button>`],
-      ], 'Nenhum culto fixo. Crie um acima escolhendo o tipo "Culto fixo".');
+      ], 'Nenhum evento fixo. Crie um acima marcando "Fixo".');
       linhasClicaveis('lista-fixos', '[data-abrirfixo]', (m) => abrirConfig({ fixo: Number(m.dataset.abrirfixo) }));
       document.querySelectorAll('[data-dupfixo]').forEach((b) => b.addEventListener('click', async () => {
         b.disabled = true;
@@ -511,7 +563,7 @@
         abrirConfig({ fixo: d.culto.id });
       }));
       document.querySelectorAll('[data-delfixo]').forEach((b) => b.addEventListener('click', async () => {
-        if (!confirm('Excluir este culto fixo? As escalas já montadas nele também serão removidas.')) return;
+        if (!confirm('Excluir este evento fixo de TODAS as semanas? As escalas já montadas nele também serão removidas.\n\nPara tirar só um dia, use o Calendário.')) return;
         await api('escalas/cultos-fixos/' + b.dataset.delfixo, { method: 'DELETE' }); listar();
       }));
 
@@ -524,7 +576,7 @@
         ['', (e) => `<span data-abrirev="${e.id}" hidden></span>
                      <button class="acao-link" data-escalar="${e.id}">Montar escala</button>
                      <button class="acao-link acao-del" data-delev="${e.id}">✕ Excluir</button>`],
-      ], 'Nenhum evento ou culto especial neste mês.');
+      ], 'Nenhum evento avulso neste mês.');
       linhasClicaveis('lista-ev', '[data-abrirev]', (m) => abrirConfig({ evento: Number(m.dataset.abrirev) }));
       document.querySelectorAll('[data-escalar]').forEach((b) => b.addEventListener('click', () => abrirEscala(b.dataset.escalar, listar)));
       document.querySelectorAll('[data-delev]').forEach((b) => b.addEventListener('click', () => {
@@ -606,7 +658,7 @@
     const alvo = configAlvo;
     if (!alvo) return navegar('escalas-eventos');
     // mantém "Eventos" marcado no menu
-    const item = document.querySelector('.menu .item[data-rota="escalas-eventos"]'); if (item) item.classList.add('ativo');
+    const item = document.querySelector(`.menu .item[data-rota="${alvo.voltar || 'escalas-eventos'}"]`); if (item) item.classList.add('ativo');
     app.innerHTML = '<div class="painel"><p class="sub-txt">Carregando…</p></div>';
 
     const ehFixo = !!alvo.fixo;
@@ -625,16 +677,17 @@
     const qtd = {}; atuais.forEach((n) => (qtd[n.funcao_id] = n.quantidade));
     const sel = [...new Set(atuais.map((n) => n.ministerio_id))].filter((id) => porId[id]);
     const dataEv = ehFixo ? '' : String(reg.data).slice(0, 10);
-    const tipoAtual = ehFixo ? 'culto_fixo' : reg.tipo;
+    const tipoAtual = reg.tipo || 'culto';
+    const excecoes = ehFixo ? await getJSON('escalas/cultos-fixos/' + reg.id + '/excecoes') : [];
 
     app.innerHTML = `
     <button class="acao-link cfg-voltar" id="cfg-voltar">← Voltar para Eventos e Cultos</button>
     <div class="painel">
-      <div class="cfg-topo"><h2 id="cfg-nome">${esc(reg.titulo)}</h2> ${tipoTag(tipoAtual)}</div>
+      <div class="cfg-topo"><h2 id="cfg-nome">${esc(reg.titulo)}</h2> ${tipoTag(tipoAtual)} ${ehFixo ? fixoTag : ''}</div>
       <div class="form-grid">
         <div class="linha">
           <label class="cresce">Título *<input type="text" id="cfg-titulo" value="${esc(reg.titulo)}" required></label>
-          ${ehFixo ? '' : `<label>Tipo<select id="cfg-tipo"><option value="evento" ${reg.tipo === 'evento' ? 'selected' : ''}>Evento</option><option value="culto_especial" ${reg.tipo === 'culto_especial' ? 'selected' : ''}>Culto especial</option></select></label>`}
+          <label>Tipo<select id="cfg-tipo">${optTipos(tipoAtual)}</select></label>
         </div>
         <div class="linha">
           ${ehFixo
@@ -644,6 +697,8 @@
         </div>
         ${ehFixo ? '' : `<label>Observação<input type="text" id="cfg-obs" value="${esc(reg.observacao || '')}" placeholder="opcional"></label>`}
       </div>
+      ${excecoes.length ? `<div class="cfg-exc"><b>Dias excluídos</b> <span class="sub-txt">não acontece nesses dias</span>
+        <div class="esc-chips" style="margin-top:6px">${excecoes.map((d) => `<span class="chip-pessoa">${dataBR(d)}<button class="chip-x" data-volta="${d}" title="Voltar a acontecer neste dia">↺</button></span>`).join('')}</div></div>` : ''}
     </div>
 
     <div class="painel">
@@ -657,8 +712,13 @@
       <span id="cfg-msg" class="sub-txt"></span>
     </div>`;
 
-    const voltar = () => navegar('escalas-eventos');
+    const voltar = () => navegar(alvo.voltar || 'escalas-eventos');
     document.getElementById('cfg-voltar').addEventListener('click', voltar);
+    if (alvo.voltar === 'escalas-calendario') document.getElementById('cfg-voltar').textContent = '← Voltar para o Calendário';
+    document.querySelectorAll('[data-volta]').forEach((b) => b.addEventListener('click', async () => {
+      await api('escalas/cultos-fixos/' + reg.id + '/excecao/' + b.dataset.volta, { method: 'DELETE' });
+      b.closest('.chip-pessoa').remove();
+    }));
     document.getElementById('cfg-titulo').addEventListener('input', (e) => { document.getElementById('cfg-nome').textContent = e.target.value || '—'; });
 
     const total = () => {
@@ -744,7 +804,7 @@
       bt.disabled = true; msg.className = 'sub-txt'; msg.textContent = 'Salvando…';
       const hora = document.getElementById('cfg-hora').value;
       const r1 = ehFixo
-        ? await api('escalas/cultos-fixos/' + reg.id, { method: 'PUT', body: JSON.stringify({ titulo, dia_semana: document.getElementById('cfg-dia').value, hora }) })
+        ? await api('escalas/cultos-fixos/' + reg.id, { method: 'PUT', body: JSON.stringify({ titulo, tipo: document.getElementById('cfg-tipo').value, dia_semana: document.getElementById('cfg-dia').value, hora }) })
         : await api('escalas/eventos/' + reg.id, { method: 'PUT', body: JSON.stringify({
             titulo, tipo: document.getElementById('cfg-tipo').value, data: document.getElementById('cfg-data').value, hora,
             observacao: document.getElementById('cfg-obs').value }) });
@@ -874,6 +934,142 @@
   }
 
   // ══════════════════════════════════════════════
+  //  ESCALAR O MÊS: liberar → todos marcam os dias → gerar a escala do mês
+  // ══════════════════════════════════════════════
+  let mesEscalar = proxMes(hojeMes(), 1);   // normalmente se escala o mês seguinte
+  VIEWS['escalas-escalar'] = async () => {
+    app.innerHTML = `
+    <div class="painel">
+      <div class="toolbar toolbar-mes">
+        <button class="pequeno" id="es-ant">‹</button>
+        <b id="es-lbl" class="cal-titulo"></b>
+        <button class="pequeno" id="es-prox">›</button>
+      </div>
+      <div id="es-passos" class="es-passos"></div>
+    </div>
+    <div id="es-corpo"></div>`;
+    document.getElementById('es-ant').addEventListener('click', () => { mesEscalar = proxMes(mesEscalar, -1); carregar(); });
+    document.getElementById('es-prox').addEventListener('click', () => { mesEscalar = proxMes(mesEscalar, 1); carregar(); });
+
+    async function carregar() {
+      const mes = mesEscalar;
+      document.getElementById('es-lbl').textContent = mesLabel(mes);
+      const d = await getJSON('escalas/meses/' + mes);
+      if (mes !== mesEscalar) return;
+      const nomeMes = MESES[Number(mes.slice(5)) - 1];
+      const comVagas = d.ocorrencias.filter((o) => o.vagas.length);
+      const semVagas = d.ocorrencias.filter((o) => !o.vagas.length);
+      const total = d.pessoas.length, resp = d.pessoas.filter((p) => p.respondeu).length, faltam = total - resp;
+      const liberado = d.status !== 'fechado', gerado = d.status === 'escalado';
+
+      // 3 passos
+      const passo = (n, tit, estado, txt) => `<div class="es-passo ${estado}"><span class="es-num">${estado === 'feito' ? '✓' : n}</span><div><b>${tit}</b><div class="sub-txt">${txt}</div></div></div>`;
+      document.getElementById('es-passos').innerHTML =
+        passo(1, 'Pastor libera o mês', liberado ? 'feito' : 'atual', liberado ? `liberado${d.liberado_por ? ' por ' + esc(d.liberado_por) : ''}` : 'as pessoas só marcam depois disso')
+        + passo(2, 'Cada um marca os dias', !liberado ? '' : faltam ? 'atual' : 'feito', liberado ? `${resp} de ${total} já marcaram` : 'pelo link de disponibilidade')
+        + passo(3, 'Gerar a escala', gerado ? 'feito' : (liberado && !faltam ? 'atual' : ''), gerado ? 'escala gerada · dá pra ajustar' : 'libera quando todos marcarem');
+
+      let html = '';
+      if (semVagas.length) html += `<div class="painel aviso-cfg"><b>⚠ ${semVagas.length} ${semVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} de ${nomeMes} sem ministérios configurados</b>
+        <span class="sub-txt">não entram na escala. Configure em Eventos.</span>
+        <div class="esc-chips" style="margin-top:8px">${[...new Map(semVagas.map((o) => [o.fixo_id ? 'f' + o.fixo_id : 'e' + o.id, o])).values()].map((o) => `<span class="chip-pessoa">${esc(o.titulo)}${o.fixo_id ? ' (toda semana)' : ' · ' + dataBR(o.data)}</span>`).join('')}</div></div>`;
+
+      if (!liberado) {
+        html += `<div class="painel es-centro">
+          <h2>${nomeMes} ainda não foi liberado para as escalas</h2>
+          <p class="desc">${comVagas.length} ${comVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} com ministérios configurados · ${total} ${total === 1 ? 'pessoa vai' : 'pessoas vão'} marcar os dias.</p>
+          ${d.pode_liberar
+            ? `<button id="es-liberar" ${comVagas.length ? '' : 'disabled'}>Liberar ${nomeMes} para as escalas</button>`
+            : '<p class="sub-txt">Só o pastor (ou o administrador) libera o mês.</p>'}
+        </div>`;
+      } else {
+        html += `<div class="painel">
+          <div class="cfg-topo"><h2>Quem já marcou os dias</h2><span class="cfg-total">${resp} de ${total}</span></div>
+          <div class="es-barra"><i style="width:${total ? Math.round(resp / total * 100) : 0}%"></i></div>
+          <p class="desc">Mande o link para quem falta. Se alguém não vai servir neste mês, marque <b>“não vai servir”</b> para não travar a escala.</p>
+          ${tabela(d.pessoas.slice().sort((a, b) => a.respondeu - b.respondeu || a.nome.localeCompare(b.nome)), [
+            ['Nome', (p) => `<b>${esc(p.nome)}</b>${p.cadastro_pendente ? ' <span class="tag-pendente">cadastro pendente</span>' : ''}`],
+            ['Ministérios', (p) => p.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join(' ')],
+            ['Dias', (p) => p.respondeu ? (p.pelo_lider ? '<span class="sub-txt">não vai servir</span>' : `<span class="st st-ok">✓ ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`) : '<span class="st st-aberto">aguardando</span>'],
+            ...(gerado ? [['No mês', (p) => `<b>${p.escalas}</b> ${p.escalas === 1 ? 'vez' : 'vezes'}`]] : []),
+            ['', (p) => `<button class="acao-link" data-eslink="${p.id}">🔗 Link</button>
+                         ${p.respondeu ? '' : `<button class="acao-link" data-semdias="${p.id}">não vai servir</button>`}`],
+          ], 'Ninguém nos ministérios destes cultos.')}
+        </div>
+        <div class="painel es-centro">
+          ${faltam
+            ? `<button id="es-gerar" disabled>⚡ Gerar escala de ${nomeMes}</button><p class="sub-txt">Libera quando todos marcarem · ${faltam === 1 ? 'falta 1 pessoa' : 'faltam ' + faltam + ' pessoas'}</p>`
+            : `<button id="es-gerar">${gerado ? '↻ Gerar de novo' : '⚡ Gerar escala de ' + nomeMes}</button>
+               <p class="sub-txt">${gerado ? 'Refaz só o que foi gerado automático. O que você escalou na mão fica.' : 'Distribui os dias por igual entre todos, somando os ministérios, sem pôr ninguém duas vezes no mesmo dia.'}</p>`}
+        </div>`;
+      }
+
+      // a escala do mês
+      if (liberado && comVagas.length) {
+        html += `<div class="painel"><h2>Escala de ${nomeMes}</h2><div class="es-dias">` + comVagas.map((o) => {
+          const porMin = {};
+          o.vagas.forEach((v) => (porMin[v.ministerio_id] = porMin[v.ministerio_id] || { nome: v.ministerio, cor: v.cor, vagas: [] }).vagas.push(v));
+          const abertas = o.vagas.reduce((t, v) => t + Math.max(0, v.quantidade * (v.casal ? 2 : 1) - v.pessoas.length), 0);
+          return `<div class="es-dia">
+            <div class="es-dia-head"><b>${Number(o.data.slice(8))}</b><span>${DIAS[new Date(o.data + 'T12:00').getDay()]}</span>
+              <div class="es-dia-tit">${esc(o.titulo)}${o.hora ? ' · ' + o.hora : ''}<div>${tipoTag(o.tipo)} ${abertas ? `<span class="tag-falta">${abertas} em aberto</span>` : (o.id && gerado ? '<span class="st st-ok">completa</span>' : '')}</div></div>
+              ${o.id || o.fixo_id ? `<button class="acao-link" data-ajustar="${o.id || ''}" data-fx="${o.fixo_id || ''}" data-dt="${o.data}">Ajustar</button>` : ''}</div>
+            ${Object.values(porMin).map((m) => `<div class="es-min"><span class="min-dot" style="background:${esc(m.cor)}"></span> <b>${esc(m.nome)}</b>
+              ${m.vagas.map((v) => {
+                const alvo = v.quantidade * (v.casal ? 2 : 1), falta = Math.max(0, alvo - v.pessoas.length);
+                return `<div class="es-vaga"><span class="sub-txt">${esc(v.funcao)}</span> ${v.pessoas.map((n) => `<span class="chip-pessoa">${esc(n)}</span>`).join('')}${falta ? `<span class="chip-falta">${falta} em aberto</span>` : ''}</div>`;
+              }).join('')}</div>`).join('')}
+          </div>`;
+        }).join('') + '</div></div>';
+      }
+      document.getElementById('es-corpo').innerHTML = html;
+
+      const bl = document.getElementById('es-liberar');
+      if (bl) bl.addEventListener('click', async () => {
+        if (!confirm(`Liberar ${nomeMes} para as escalas?\n\nA partir de agora cada pessoa pode marcar, pelo link, os dias em que pode servir.`)) return;
+        bl.disabled = true;
+        const r = await api('escalas/meses/' + mes + '/liberar', { method: 'POST' });
+        const x = await r.json(); if (!r.ok) { alert(x.erro || 'Erro'); bl.disabled = false; return; }
+        carregar();
+      });
+      document.querySelectorAll('[data-eslink]').forEach((b) => b.addEventListener('click', async () => {
+        const p = d.pessoas.find((x) => String(x.id) === b.dataset.eslink);
+        const r = await api('escalas/membros/' + p.id + '/token', { method: 'POST' });
+        const x = await r.json(); if (!r.ok) { alert('Erro ao gerar link'); return; }
+        mostrarLink(p.nome, new URL('disponibilidade.html?t=' + x.token, location.href).href, p.telefone,
+          `Oi, ${p.nome.split(' ')[0]}! As escalas de ${nomeMes} estão abertas. Marque aqui os dias em que você pode servir: ${new URL('disponibilidade.html?t=' + x.token, location.href).href}`);
+      }));
+      document.querySelectorAll('[data-semdias]').forEach((b) => b.addEventListener('click', async () => {
+        const p = d.pessoas.find((x) => String(x.id) === b.dataset.semdias);
+        if (!confirm(`Marcar que ${p.nome} não vai servir em ${nomeMes}?`)) return;
+        await api('escalas/meses/' + mes + '/sem-dias/' + p.id, { method: 'POST' });
+        carregar();
+      }));
+      const bg = document.getElementById('es-gerar');
+      if (bg && !bg.disabled) bg.addEventListener('click', async () => {
+        if (gerado && !confirm('Gerar de novo? O que foi gerado automático é refeito; o que você escalou na mão fica.')) return;
+        bg.disabled = true; bg.textContent = 'Gerando…';
+        const r = await api('escalas/meses/' + mes + '/gerar', { method: 'POST' });
+        const x = await r.json();
+        if (!r.ok) { alert(x.erro || 'Erro ao gerar'); carregar(); return; }
+        let m = `Escala de ${nomeMes} gerada: ${x.escalados} ${x.escalados === 1 ? 'pessoa escalada' : 'escalações'}.`;
+        if (x.faltando.length) m += '\n\nFicaram vagas em aberto (ninguém disponível):\n' + x.faltando.map((f) => `• ${dataBR(f.data)} ${f.titulo}: ${f.funcao} (${f.ministerio}), faltam ${f.faltam}`).join('\n');
+        alert(m);
+        carregar();
+      });
+      document.querySelectorAll('[data-ajustar]').forEach((b) => b.addEventListener('click', async () => {
+        let id = b.dataset.ajustar;
+        if (!id) {
+          const r = await api('escalas/ocorrencia', { method: 'POST', body: JSON.stringify({ culto_fixo_id: b.dataset.fx, data: b.dataset.dt }) });
+          const x = await r.json(); if (!r.ok) { alert(x.erro || 'Erro'); return; } id = x.id;
+        }
+        abrirEscala(id, carregar);
+      }));
+    }
+    carregar();
+  };
+
+  // ══════════════════════════════════════════════
   //  MEMBROS (dos ministérios)
   // ══════════════════════════════════════════════
   VIEWS['escalas-membros'] = async () => {
@@ -882,28 +1078,36 @@
       <div id="lista-mm"></div></div>`;
     const membros = await getJSON('escalas/membros');
     document.getElementById('lista-mm').innerHTML = tabela(membros, [
-      ['Nome', (m) => `<b>${esc(m.nome)}</b>${m.telefone ? `<div class="sub-txt">${esc(m.telefone)}</div>` : ''}`],
+      ['Nome', (m) => `<b>${esc(m.nome)}</b>${m.cadastro_pendente ? ' <span class="tag-pendente">cadastro pendente</span>' : ''}${m.telefone ? `<div class="sub-txt">${esc(m.telefone)}</div>` : ''}`],
       ['Ministérios', (m) => m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join(' ')],
       ['Próximas escalas', (m) => m.proximas.length
         ? m.proximas.slice(0, 4).map((p) => `<div class="prox-linha"><span class="min-dot" style="background:${esc(p.cor)}"></span> ${dataBR(p.data)}${p.hora ? ' ' + p.hora : ''} — ${esc(p.titulo)} <span class="sub-txt">(${esc(p.ministerio)})</span></div>`).join('')
         : '<span class="sub-txt">Sem escalas futuras.</span>'],
-      ['', (m) => `<button class="acao-link" data-link="${m.id}" data-nome="${esc(m.nome)}">🔗 Link disponibilidade</button>`],
+      ['', (m) => `<button class="acao-link" data-link="${m.id}" data-nome="${esc(m.nome)}" data-fone="${esc(m.telefone || '')}">🔗 Link disponibilidade</button>`],
     ], 'Nenhum membro em ministérios ainda. Vá em Ministérios › Membros.');
 
     document.querySelectorAll('[data-link]').forEach((b) => b.addEventListener('click', async () => {
       const r = await api('escalas/membros/' + b.dataset.link + '/token', { method: 'POST' });
       const d = await r.json(); if (!r.ok) { alert('Erro ao gerar link'); return; }
       const url = new URL('disponibilidade.html?t=' + d.token, location.href).href;
-      mostrarLink(b.dataset.nome, url);
+      mostrarLink(b.dataset.nome, url, b.dataset.fone);
     }));
   };
 
+  // Link do pré-cadastro (a pessoa completa o cadastro de membro)
+  function linkCadastro(nome, token, telefone) {
+    const url = new URL('cadastro.html?c=' + token, location.href).href;
+    mostrarLink(nome, url, telefone, `Oi, ${nome.split(' ')[0]}! Complete seu cadastro de membro aqui: ${url}`,
+      `Envie este link para ${esc(nome.split(' ')[0])} completar o cadastro. Ele já vem com o nome e o telefone preenchidos.`);
+  }
+
   // Modal com o link pronto p/ copiar / mandar no WhatsApp
-  function mostrarLink(nome, url) {
-    const zap = 'https://wa.me/?text=' + encodeURIComponent(`Oi, ${nome.split(' ')[0]}! Marque aqui os cultos/eventos em que você pode servir: ${url}`);
+  function mostrarLink(nome, url, telefone, textoZap, descricao) {
+    let fone = String(telefone || '').replace(/\D/g, ''); if (fone.length === 10 || fone.length === 11) fone = '55' + fone;
+    const zap = 'https://wa.me/' + fone + '?text=' + encodeURIComponent(textoZap || `Oi, ${nome.split(' ')[0]}! Marque aqui os dias em que você pode servir: ${url}`);
     const { el, fechar } = abrirModal('Link de ' + esc(nome), `
-      <p class="desc">Envie este link para ${esc(nome.split(' ')[0])} marcar as datas em que pode servir. Ele é fixo — pode reenviar sempre.</p>
-      <div class="linha"><input type="text" id="lk-url" class="cresce" value="${esc(url)}" readonly onclick="this.select()"></div>
+      <p class="desc">${descricao || `Envie este link para ${esc(nome.split(' ')[0])} marcar os dias em que pode servir. Ele é fixo: pode reenviar todo mês.`}</p>
+      <div class="lk-linha"><input type="text" id="lk-url" value="${esc(url)}" readonly onclick="this.select()"></div>
       <div class="linha" style="margin-top:10px">
         <button id="lk-copiar" class="pequeno">📋 Copiar link</button>
         <a class="botao pequeno" href="${zap}" target="_blank" style="text-decoration:none">💬 Enviar no WhatsApp</a>
@@ -926,8 +1130,10 @@
         <button class="pequeno" id="c-ant">‹</button>
         <b id="c-lbl" class="cal-titulo"></b>
         <button class="pequeno" id="c-prox">›</button>
+        <span id="c-status" class="cal-status"></span>
         <button class="pequeno" id="c-hoje" style="margin-left:auto">Hoje</button>
       </div>
+      <p class="desc cal-dica">Clique no <b>+</b> de um dia para criar um evento ali. Clique no evento para ver, configurar ou excluir só aquele dia.</p>
       <div id="cal"></div>
     </div>`;
     document.getElementById('c-ant').addEventListener('click', () => { mes = proxMes(mes, -1); render(); });
@@ -936,7 +1142,9 @@
 
     async function render() {
       document.getElementById('c-lbl').textContent = mesLabel(mes);
-      const { eventos } = await getJSON('escalas/calendario?mes=' + mes);
+      const { eventos, status } = await getJSON('escalas/calendario?mes=' + mes);
+      document.getElementById('c-status').innerHTML = status === 'escalado' ? '<span class="st st-ok">escala gerada</span>'
+        : status === 'aberto' ? '<span class="st st-aberto">liberado p/ escalas</span>' : '<span class="st">não liberado</span>';
       const porDia = {};
       eventos.forEach((e, i) => { e._i = i; (porDia[diaDoISO(e.data)] = porDia[diaDoISO(e.data)] || []).push(e); });
 
@@ -961,6 +1169,7 @@
           Object.entries(porMin).forEach(([nome, o]) => chips.push({ i: e._i, nome, cor: o.cor, n: o.n }));
         });
         celulas += `<div class="cal-cell${hoje}${temEv}"${borda}>
+          <button class="cal-novo" data-novo="${iso}" title="Criar evento neste dia">+</button>
           <div class="cal-tags">${evs.map((e) => `<button class="cal-tag" data-ev="${e._i}" title="${esc(e.titulo)}${e.hora ? ' · ' + e.hora : ''}" style="background:${tipoInfo(e.tipo).cor}">${tipoInfo(e.tipo).nome}</button>`).join('')}</div>
           <span class="cal-dia">${dia}</span>
           ${chips.length
@@ -977,6 +1186,36 @@
       // clicar na TAG (ou "montar escala") abre o evento; clicar num MINISTÉRIO abre os escalados dele
       cal.querySelectorAll('.cal-tag, .cal-vazio').forEach((b) => b.addEventListener('click', () => verEvento(Number(b.dataset.ev), eventos, render)));
       cal.querySelectorAll('.cal-min').forEach((b) => b.addEventListener('click', () => verMinisterio(eventos[Number(b.dataset.ev)], b.dataset.min)));
+      cal.querySelectorAll('[data-novo]').forEach((b) => b.addEventListener('click', () => novoNoDia(b.dataset.novo)));
+    }
+
+    // Criar evento direto num dia do calendário (avulso, ou fixo a partir desse dia da semana)
+    function novoNoDia(iso) {
+      const wd = new Date(iso + 'T12:00').getDay();
+      const { fechar } = abrirModal('Novo evento · ' + dataBR(iso) + ' (' + DIASEM[wd].split('-')[0].toLowerCase() + ')', `
+        <form id="nd-f" class="form-grid">
+          <div class="linha">
+            <label class="cresce">Título *<input type="text" id="nd-titulo" required placeholder="Culto de Natal, Reunião de líderes…"></label>
+            <label>Tipo<select id="nd-tipo">${optTipos('culto_especial')}</select></label>
+          </div>
+          <label>Horário<input type="time" id="nd-hora"></label>
+          <label class="check-linha"><input type="checkbox" id="nd-repete"> Repetir toda semana (todo ${DIASEM[wd].split('-')[0].toLowerCase()})</label>
+          <div class="linha"><button type="submit" id="nd-ok">Criar e configurar ministérios</button></div>
+          <p id="nd-msg" class="erro"></p>
+        </form>`);
+      setTimeout(() => document.getElementById('nd-titulo').focus(), 30);
+      document.getElementById('nd-f').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const titulo = document.getElementById('nd-titulo').value, tipo = document.getElementById('nd-tipo').value, hora = document.getElementById('nd-hora').value;
+        const fixo = document.getElementById('nd-repete').checked;
+        const r = fixo
+          ? await api('escalas/cultos-fixos', { method: 'POST', body: JSON.stringify({ titulo, tipo, dias: [wd], hora }) })
+          : await api('escalas/eventos', { method: 'POST', body: JSON.stringify({ titulo, tipo, data: iso, hora }) });
+        const d = await r.json();
+        if (!r.ok) { document.getElementById('nd-msg').textContent = d.erro || 'Erro'; return; }
+        fechar();
+        abrirConfig(fixo ? { fixo: d.ids[0], voltar: 'escalas-calendario' } : { evento: d.id, voltar: 'escalas-calendario' });
+      });
     }
 
     function verMinisterio(e, nome) {
@@ -991,13 +1230,32 @@
       const porMin = {};
       e.escalados.forEach((s) => (porMin[s.ministerio] = porMin[s.ministerio] || { cor: s.cor, nomes: [] }).nomes.push(s.membro));
       const corpo = `
-        <p class="desc">${tipoTag(e.tipo)} ${dataBR(e.data)}${e.hora ? ' às ' + e.hora : ''}</p>
+        <p class="desc">${tipoTag(e.tipo)} ${e.fixo_id ? fixoTag : ''} ${dataBR(e.data)}${e.hora ? ' às ' + e.hora : ''}</p>
         ${Object.keys(porMin).length ? Object.entries(porMin).map(([min, o]) =>
           `<div class="esc-min"><div class="esc-min-head"><span class="min-dot" style="background:${esc(o.cor)}"></span> <b>${esc(min)}</b></div>
            <div class="esc-chips">${o.nomes.map((n) => `<span class="chip-pessoa">${esc(n)}</span>`).join('')}</div></div>`).join('')
           : '<p class="vazio">Ninguém escalado ainda.</p>'}
-        <div class="linha" style="margin-top:14px"><button id="ver-montar">Montar escala</button></div>`;
+        <div class="linha ver-acoes" style="margin-top:14px">
+          <button id="ver-montar">Montar escala</button>
+          <button id="ver-config" class="ghost">Configurar ministérios</button>
+          <span style="flex:1"></span>
+          <button id="ver-excluir" class="acao-link acao-del">${e.fixo_id ? '✕ Excluir só este dia' : '✕ Excluir evento'}</button>
+        </div>`;
       const { fechar } = abrirModal(esc(e.titulo), corpo);
+      document.getElementById('ver-config').addEventListener('click', () => {
+        fechar(); abrirConfig(e.fixo_id ? { fixo: e.fixo_id, voltar: 'escalas-calendario' } : { evento: e.id, voltar: 'escalas-calendario' });
+      });
+      document.getElementById('ver-excluir').addEventListener('click', async () => {
+        const quando = dataBR(e.data);
+        if (e.fixo_id) {
+          if (!confirm(`Excluir "${e.titulo}" só no dia ${quando}?\n\nAs outras semanas continuam. Se já tinha escala nesse dia, ela é apagada.`)) return;
+          await api('escalas/cultos-fixos/' + e.fixo_id + '/excecao', { method: 'POST', body: JSON.stringify({ data: e.data }) });
+        } else {
+          if (!confirm(`Excluir "${e.titulo}" (${quando}) e a escala dele?`)) return;
+          await api('escalas/eventos/' + e.id, { method: 'DELETE' });
+        }
+        fechar(); aoFechar();
+      });
       document.getElementById('ver-montar').addEventListener('click', async () => {
         fechar();
         let eventoId = e.id;

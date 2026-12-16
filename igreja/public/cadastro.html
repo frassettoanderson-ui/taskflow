@@ -23,12 +23,24 @@
     <p id="msg" class="erro"></p>
   </form>
   <script>
+    // ?c=TOKEN → pré-cadastro feito pelo líder do ministério: a pessoa só completa
+    const preToken = new URLSearchParams(location.search).get('c');
+    if (preToken) {
+      fetch('api/publico/pre-cadastro/' + encodeURIComponent(preToken)).then((r) => r.json().then((d) => ({ ok: r.ok, d }))).then(({ ok, d }) => {
+        const msg = document.getElementById('msg');
+        if (!ok) { msg.className = 'erro'; msg.textContent = d.erro || 'Link inválido.'; document.querySelector('#f button').disabled = true; return; }
+        document.querySelector('#f .sub').textContent = 'Complete seu cadastro' + (d.igreja ? ' na ' + d.igreja : '');
+        document.getElementById('nome').value = d.nome || '';
+        document.getElementById('telefone').value = d.telefone || '';
+      });
+    }
+
     document.getElementById('f').addEventListener('submit', async (e) => {
       e.preventDefault();
       const msg = document.getElementById('msg');
       const slug = new URLSearchParams(location.search).get('ig');
-      if (!slug) { msg.className = 'erro'; msg.textContent = 'Link inválido. Peça o link de cadastro à sua igreja.'; return; }
-      const r = await fetch('api/publico/cadastro-membro', {
+      if (!slug && !preToken) { msg.className = 'erro'; msg.textContent = 'Link inválido. Peça o link de cadastro à sua igreja.'; return; }
+      const r = await fetch(preToken ? 'api/publico/pre-cadastro/' + encodeURIComponent(preToken) : 'api/publico/cadastro-membro', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           slug,
@@ -43,7 +55,8 @@
       const d = await r.json();
       if (r.ok) {
         document.getElementById('f').reset();
-        msg.className = 'ok-msg'; msg.textContent = '✓ Cadastro enviado! Obrigado.';
+        msg.className = 'ok-msg'; msg.textContent = preToken ? '✓ Cadastro concluído! Obrigado.' : '✓ Cadastro enviado! Obrigado.';
+        if (preToken) document.querySelector('#f button').disabled = true;
       } else { msg.className = 'erro'; msg.textContent = d.erro || 'Erro ao enviar'; }
     });
 

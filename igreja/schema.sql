@@ -308,3 +308,38 @@ CREATE INDEX IF NOT EXISTS idx_disp_data ON disponibilidades (igreja_id, data);
 
 -- quantidade padrão de pessoas por função (config interna do ministério; usada ao montar o evento)
 ALTER TABLE funcoes ADD COLUMN IF NOT EXISTS qtd_padrao INT DEFAULT 1;
+
+-- ═══ Escalas v4 (16/12/2026): líderes, pré-cadastro, tipos, exceções, liberação do mês ═══
+-- 1) líderes do ministério (pode ter mais de um)
+ALTER TABLE ministerio_membros ADD COLUMN IF NOT EXISTS lider BOOLEAN DEFAULT FALSE;
+-- 2) pré-cadastro: o líder cria com nome+telefone e manda o link pra pessoa completar
+ALTER TABLE membros ADD COLUMN IF NOT EXISTS cadastro_pendente BOOLEAN DEFAULT FALSE;
+ALTER TABLE membros ADD COLUMN IF NOT EXISTS cadastro_token VARCHAR(40) UNIQUE;
+-- 3) tipo separado de "fixo": culto | culto_especial | reuniao | evento
+ALTER TABLE cultos_fixos ADD COLUMN IF NOT EXISTS tipo VARCHAR(20) DEFAULT 'culto';
+UPDATE eventos SET tipo='culto' WHERE tipo='culto_fixo';
+-- 4) excluir só um dia de um evento fixo (ex.: domingo que cai no Natal)
+CREATE TABLE IF NOT EXISTS culto_fixo_excecoes (
+  culto_fixo_id INT NOT NULL REFERENCES cultos_fixos(id) ON DELETE CASCADE,
+  data          DATE NOT NULL,
+  PRIMARY KEY (culto_fixo_id, data)
+);
+-- 5) liberação do mês + quem já respondeu a disponibilidade + escala gerada automática
+CREATE TABLE IF NOT EXISTS escala_meses (
+  igreja_id     INT NOT NULL REFERENCES igrejas(id),
+  mes           CHAR(7) NOT NULL,                  -- 'YYYY-MM'
+  status        VARCHAR(20) NOT NULL DEFAULT 'aberto', -- aberto | escalado
+  liberado_por  VARCHAR(120) DEFAULT '',
+  liberado_em   TIMESTAMP DEFAULT NOW(),
+  gerado_em     TIMESTAMP,
+  PRIMARY KEY (igreja_id, mes)
+);
+CREATE TABLE IF NOT EXISTS disponibilidade_respostas (
+  igreja_id     INT NOT NULL REFERENCES igrejas(id),
+  membro_id     INT NOT NULL REFERENCES membros(id) ON DELETE CASCADE,
+  mes           CHAR(7) NOT NULL,
+  respondido_em TIMESTAMP DEFAULT NOW(),
+  pelo_lider    BOOLEAN DEFAULT FALSE,             -- líder marcou "não vai servir este mês"
+  PRIMARY KEY (membro_id, mes)
+);
+ALTER TABLE escalas ADD COLUMN IF NOT EXISTS auto BOOLEAN DEFAULT FALSE;
