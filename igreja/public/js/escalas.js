@@ -1150,7 +1150,7 @@
         <span id="c-status" class="cal-status"></span>
         <button class="pequeno" id="c-hoje" style="margin-left:auto">Hoje</button>
       </div>
-      <p class="desc cal-dica">${T ? 'Clique no <b>+</b> de um dia para criar um evento ali. Clique no evento para ver, configurar ou excluir só aquele dia.'
+      <p class="desc cal-dica">${T ? (window.matchMedia('(max-width: 700px)').matches ? 'Toque no evento para ver, montar a escala, configurar ou excluir só aquele dia.' : 'Clique no <b>+</b> de um dia para criar um evento ali. Clique no evento para ver, configurar ou excluir só aquele dia.')
         : 'Clique no evento para ver quem está escalado e montar a escala dos seus ministérios.'}</p>
       <div id="cal"></div>
     </div>`;
@@ -1197,6 +1197,33 @@
       }
 
       const cal = document.getElementById('cal');
+      if (window.matchMedia('(max-width: 700px)').matches) {
+        // celular: lista de dias (agenda), em vez da grade apertada
+        const dias = Object.keys(porDia).map(Number).sort((a, b) => a - b);
+        cal.innerHTML = (T ? `<div class="ag-novo"><label>Novo evento no dia<input type="date" id="ag-data" min="${mes}-01" max="${mes}-${String(diasNoMes).padStart(2, '0')}"></label></div>` : '')
+          + (dias.length ? dias.map((dia) => {
+            const iso = `${mes}-${String(dia).padStart(2, '0')}`;
+            const wd = new Date(ano, m - 1, dia).getDay();
+            return `<div class="ag-dia${iso === hojeIso ? ' hoje' : ''}">
+              <div class="ag-data"><b>${dia}</b><span>${DIAS[wd]}</span></div>
+              <div class="ag-evs">${porDia[dia].map((e) => {
+                const porMin = {};
+                e.escalados.forEach((x) => { (porMin[x.ministerio] = porMin[x.ministerio] || { cor: x.cor, n: 0 }).n++; });
+                return `<div class="ag-ev" style="--evcor:${tipoInfo(e.tipo).cor}">
+                  <button class="ag-ev-tit" data-ev="${e._i}"><span>${esc(e.titulo)}</span><small>${tipoInfo(e.tipo).nome}${e.hora ? ' · ' + e.hora : ''}</small></button>
+                  ${Object.keys(porMin).length
+                    ? `<div class="ag-mins">${Object.entries(porMin).map(([nome, o]) => `<button class="cal-min" style="--c:${esc(o.cor)}" data-ev="${e._i}" data-min="${esc(nome)}">${esc(nome)}<i>${o.n}</i></button>`).join('')}</div>`
+                    : `<button class="cal-vazio" data-ev="${e._i}">+ montar escala</button>`}
+                </div>`;
+              }).join('')}</div>
+            </div>`;
+          }).join('') : '<p class="vazio">Nenhum culto ou evento neste mês.</p>');
+        cal.querySelectorAll('.ag-ev-tit, .cal-vazio').forEach((b) => b.addEventListener('click', () => verEvento(Number(b.dataset.ev), eventos, render)));
+        cal.querySelectorAll('.cal-min').forEach((b) => b.addEventListener('click', () => verMinisterio(eventos[Number(b.dataset.ev)], b.dataset.min)));
+        const ag = document.getElementById('ag-data');
+        if (ag) ag.addEventListener('change', () => { if (ag.value) novoNoDia(ag.value); });
+        return;
+      }
       cal.innerHTML = `
         <div class="cal-grid cal-head">${DIAS.map((d) => `<div class="cal-wd">${d}</div>`).join('')}</div>
         <div class="cal-grid">${celulas}</div>`;

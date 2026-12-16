@@ -178,6 +178,7 @@ function initShell() {
 }
 
 function navegar(rota) {
+  ROTA_ATUAL = rota;
   document.querySelectorAll('.menu .item').forEach((i) => i.classList.remove('ativo'));
   const item = document.querySelector(`.menu .item[data-rota="${rota}"]`);
   if (item) { item.classList.add('ativo'); const g = item.closest('.grupo'); if (g) g.classList.add('aberto'); }
@@ -193,12 +194,17 @@ const VIEWS = {};
 // ─── Dashboard (réplica cashtrack) ───
 let _charts = [];
 let _dashMes = mesISO();
-// Tema escuro para os gráficos
-if (window.Chart) {
-  Chart.defaults.color = '#9aa3b6';
-  Chart.defaults.borderColor = 'rgba(154,163,182,.12)';
+// Cores dos gráficos acompanham o tema (claro/escuro)
+let ROTA_ATUAL = 'dashboard';
+function coresGraficos() {
+  if (!window.Chart) return;
+  const claro = window.temaAtual && temaAtual() === 'claro';
+  Chart.defaults.color = claro ? '#55555e' : '#9aa3b6';
+  Chart.defaults.borderColor = claro ? 'rgba(0,0,0,.08)' : 'rgba(154,163,182,.12)';
   Chart.defaults.font.family = "'Inter', sans-serif";
 }
+coresGraficos();
+document.addEventListener('tema', () => { coresGraficos(); if (document.querySelector('#app canvas')) navegar(ROTA_ATUAL); });
 const nomeMes = (m) => ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'][m - 1];
 const kfmt = (v) => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1).replace('.0', '') + 'K' : String(Math.round(v)));
 
@@ -1933,7 +1939,9 @@ VIEWS.exportar = () => {
 function tabela(linhas, cols, vazioTxt = 'Nenhum registro.') {
   if (!linhas.length) return `<p class="vazio">${vazioTxt}</p>`;
   const head = cols.map((c) => `<th>${c[0]}</th>`).join('');
-  const body = linhas.map((l) => `<tr>${cols.map((c) => `<td>${c[1](l)}</td>`).join('')}</tr>`).join('');
+  // data-label: no celular cada linha vira um cartão e mostra o nome da coluna ao lado do valor
+  const rotulo = cols.map((c) => esc(String(c[0]).replace(/<[^>]*>/g, '').trim()));
+  const body = linhas.map((l) => `<tr>${cols.map((c, i) => `<td data-label="${rotulo[i]}"><div class="cel">${c[1](l)}</div></td>`).join('')}</tr>`).join('');
   return `<div class="tabela-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 function ligarDelete(recurso, recarregar) {
