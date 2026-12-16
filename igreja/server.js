@@ -33,9 +33,20 @@ app.use(
   })
 );
 
-function requireLogin(req, res, next) {
-  if (req.session && req.session.usuario) return next();
-  return res.status(401).json({ erro: 'Nao autenticado' });
+// Confere a sessão e relê papel/ativo do banco a cada chamada: se o pastor muda o
+// acesso de alguém (ou desativa), vale na hora, sem precisar sair e entrar de novo.
+const db = require('./db');
+async function requireLogin(req, res, next) {
+  const u = req.session && req.session.usuario;
+  if (!u) return res.status(401).json({ erro: 'Nao autenticado' });
+  try {
+    const { rows } = await db.query('SELECT papel, ativo, membro_id FROM usuarios WHERE id=$1', [u.id]);
+    if (!rows.length || !rows[0].ativo) {
+      return req.session.destroy(() => res.status(401).json({ erro: 'Nao autenticado' }));
+    }
+    u.papel = rows[0].papel; u.membro_id = rows[0].membro_id;
+    next();
+  } catch (e) { next(e); }
 }
 
 // ─── APIs ─────────────────────────────────────────
@@ -43,18 +54,22 @@ router.use('/api/auth', require('./routes/auth'));
 // rota publica: formulario de cadastro de membro (sem login)
 router.use('/api/publico', require('./routes/publico'));
 
-router.use('/api/bancos', requireLogin, require('./routes/bancos'));
-router.use('/api/centros-custo', requireLogin, require('./routes/centrosCusto'));
-router.use('/api/formas-pagamento', requireLogin, require('./routes/formasPagamento'));
-router.use('/api/fornecedores', requireLogin, require('./routes/fornecedores'));
-router.use('/api/membros', requireLogin, require('./routes/membros'));
-router.use('/api/escalas', requireLogin, require('./routes/escalas'));
-router.use('/api/lancamentos', requireLogin, require('./routes/lancamentos'));
-router.use('/api/despesas-fixas', requireLogin, require('./routes/despesasFixas'));
-router.use('/api/dashboard', requireLogin, require('./routes/dashboard'));
+const { permitir } = require('./acesso');
+const FIN = permitir('financeiro');
+router.use('/api/bancos', requireLogin, FIN, require('./routes/bancos'));
+router.use('/api/centros-custo', requireLogin, FIN, require('./routes/centrosCusto'));
+router.use('/api/formas-pagamento', requireLogin, FIN, require('./routes/formasPagamento'));
+router.use('/api/fornecedores', requireLogin, FIN, require('./routes/fornecedores'));
+// membros: financeiro só consulta (dízimo por membro); líder cadastra/edita (regras no router)
+router.use('/api/membros', requireLogin, permitir('financeiro', 'lider'), require('./routes/membros'));
+router.use('/api/escalas', requireLogin, permitir('lider'), require('./routes/escalas'));
+router.use('/api/minha', requireLogin, require('./routes/minha'));
+router.use('/api/lancamentos', requireLogin, FIN, require('./routes/lancamentos'));
+router.use('/api/despesas-fixas', requireLogin, FIN, require('./routes/despesasFixas'));
+router.use('/api/dashboard', requireLogin, FIN, require('./routes/dashboard'));
 router.use('/api/admin', requireLogin, require('./routes/admin'));
 router.use('/api/usuarios', requireLogin, require('./routes/usuarios'));
-router.use('/api/exportar', requireLogin, require('./routes/exportar'));
+router.use('/api/exportar', requireLogin, FIN, require('./routes/exportar'));
 
 // ─── Front ────────────────────────────────────────
 router.use(express.static(path.join(__dirname, 'public')));

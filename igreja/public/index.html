@@ -16,10 +16,11 @@
         <img class="brand-logo" src="img/abarim-logo.png" alt="abarim" />
       </div>
       <nav class="menu" id="menu">
-        <a class="item" data-rota="dashboard"><span class="ic">▤</span><span class="tx">Dashboard</span></a>
+        <a class="item" data-rota="minha" id="menu-minha" style="display:none"><span class="ic">☆</span><span class="tx">Minha área</span></a>
+        <a class="item" data-rota="dashboard" data-acesso="financeiro"><span class="ic">▤</span><span class="tx">Dashboard</span></a>
         <a class="item" data-rota="admin-igrejas" id="menu-super" style="display:none"><span class="ic">★</span><span class="tx">Painel Geral</span></a>
 
-        <div class="grupo">
+        <div class="grupo" data-acesso="financeiro">
           <button class="item grupo-head"><span class="ic">$</span><span class="tx">Financeiro</span><span class="seta">▸</span></button>
           <div class="sub">
             <a class="item" data-rota="entrada"><span class="tx">Lançar Dízimo/Oferta</span></a>
@@ -29,7 +30,7 @@
           </div>
         </div>
 
-        <div class="grupo">
+        <div class="grupo" data-acesso="lider">
           <button class="item grupo-head"><span class="ic">☺</span><span class="tx">Membresia</span><span class="seta">▸</span></button>
           <div class="sub">
             <a class="item" data-rota="membro-cadastrar"><span class="tx">Cadastrar</span></a>
@@ -45,11 +46,11 @@
             <a class="item" data-rota="escalas-escalar"><span class="tx">Escalar</span></a>
             <a class="item" data-rota="escalas-ministerios"><span class="tx">Ministérios</span></a>
             <a class="item" data-rota="escalas-membros"><span class="tx">Membros</span></a>
-            <a class="item" data-rota="escalas-eventos"><span class="tx">Eventos</span></a>
+            <a class="item" data-rota="escalas-eventos" data-acesso=""><span class="tx">Eventos</span></a>
           </div>
         </div>
 
-        <div class="grupo">
+        <div class="grupo" data-acesso="financeiro">
           <button class="item grupo-head"><span class="ic">▦</span><span class="tx">Relatórios</span><span class="seta">▸</span></button>
           <div class="sub">
             <a class="item" data-rota="relatorio-dizimos"><span class="tx">Dízimos/Ofertas</span></a>
@@ -59,7 +60,7 @@
           </div>
         </div>
 
-        <div class="grupo">
+        <div class="grupo" data-acesso="financeiro">
           <button class="item grupo-head"><span class="ic">⚙</span><span class="tx">Configuração</span><span class="seta">▸</span></button>
           <div class="sub">
             <a class="item" data-rota="cadastros"><span class="tx">Cadastros</span></a>
@@ -89,5 +90,6 @@
 
   <script src="js/app.js"></script>
   <script src="js/escalas.js"></script>
+  <script src="js/minha.js"></script>
 </body>
 </html>

@@ -16,25 +16,34 @@ const signupLimiter = rateLimit({
 });
 
 // POST /api/auth/login
+// Entra com e-mail OU telefone (líder/membro usam o telefone do cadastro de membro)
 router.post('/login', loginLimiter, async (req, res) => {
-  const { email, senha } = req.body;
-  if (!email || !senha) return res.status(400).json({ erro: 'Informe email e senha' });
+  const login = String(req.body.email || req.body.login || '').trim().toLowerCase();
+  const { senha } = req.body;
+  if (!login || !senha) return res.status(400).json({ erro: 'Informe e-mail (ou telefone) e senha' });
 
   try {
-    const { rows } = await db.query(
-      `SELECT u.*, i.nome AS igreja_nome, i.teste AS igreja_teste, i.slug AS igreja_slug
-       FROM usuarios u JOIN igrejas i ON i.id = u.igreja_id
-       WHERE u.email = $1 AND u.ativo = TRUE`,
-      [email.toLowerCase().trim()]
-    );
-    const user = rows[0];
-    if (!user || !(await bcrypt.compare(senha, user.senha))) {
-      return res.status(401).json({ erro: 'Email ou senha invalidos' });
+    const sel = `SELECT u.*, i.nome AS igreja_nome, i.teste AS igreja_teste, i.slug AS igreja_slug
+                   FROM usuarios u JOIN igrejas i ON i.id = u.igreja_id`;
+    let rows;
+    if (login.includes('@')) {
+      rows = (await db.query(`${sel} WHERE u.email = $1 AND u.ativo = TRUE`, [login])).rows;
+    } else {
+      let dig = login.replace(/\D/g, '');
+      if (dig.length >= 12 && dig.startsWith('55')) dig = dig.slice(2);
+      rows = dig.length >= 10 ? (await db.query(
+        `${sel} JOIN membros m ON m.id = u.membro_id
+          WHERE u.ativo = TRUE AND regexp_replace(coalesce(m.telefone,''),'\\D','','g') = $1`, [dig])).rows : [];
     }
+    // o mesmo telefone pode ter acesso em mais de uma igreja: vale o que bater a senha
+    let user = null;
+    for (const r of rows) if (await bcrypt.compare(senha, r.senha)) { user = r; break; }
+    if (!user) return res.status(401).json({ erro: 'Login ou senha inválidos' });
     req.session.usuario = {
       id: user.id,
       nome: user.nome,
       papel: user.papel,
+      membro_id: user.membro_id,
       igreja_id: user.igreja_id,
       igreja_nome: user.igreja_nome,
       igreja_slug: user.igreja_slug,
@@ -107,9 +116,16 @@ router.post('/logout', (req, res) => {
 });
 
 // GET /api/auth/me
-router.get('/me', (req, res) => {
-  if (!req.session.usuario) return res.status(401).json({ erro: 'Nao autenticado' });
-  res.json({ usuario: req.session.usuario });
+router.get('/me', async (req, res) => {
+  const u = req.session.usuario;
+  if (!u) return res.status(401).json({ erro: 'Nao autenticado' });
+  const { rows } = await db.query('SELECT papel, ativo, membro_id FROM usuarios WHERE id=$1', [u.id]);
+  if (!rows.length || !rows[0].ativo) return req.session.destroy(() => res.status(401).json({ erro: 'Nao autenticado' }));
+  u.papel = rows[0].papel; u.membro_id = rows[0].membro_id;
+  const { papel, meusMinisterios } = require('../acesso');
+  u.acesso = papel(u);                                     // total | financeiro | lider | membro
+  u.lider_de = u.acesso === 'lider' ? await meusMinisterios(u) : [];
+  res.json({ usuario: u });
 });
 
 // POST /api/auth/trocar-senha  { senha_nova } — limpa a flag de senha provisória

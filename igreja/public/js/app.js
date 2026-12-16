@@ -123,6 +123,8 @@ async function abrirAjusteSaldo(bancoId, nome, saldoAtual, aoConcluir) {
 const app = document.getElementById('app');
 const titulo = document.getElementById('titulo-pagina');
 let USUARIO = null; // usuário logado (preenchido no init)
+// pastor/admin (acesso total) — o resto tem telas e botões reduzidos
+const acessoTotal = () => !USUARIO || !USUARIO.acesso || USUARIO.acesso === 'total';
 
 const TITULOS = {
   dashboard: 'Dashboard',
@@ -381,83 +383,121 @@ VIEWS['admin-igrejas'] = async () => {
   }));
 };
 
-// ─── Configuração: Usuários (gestão por igreja) ───
-const PAPEIS_OPT = ['admin', 'tesoureiro', 'pastor', 'contador', 'leitura'];
-const optPapel = (sel) => PAPEIS_OPT.map((p) => `<option value="${p}"${p === sel ? ' selected' : ''}>${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join('');
+// ─── Configuração: Usuários (o pastor cria os acessos) ───
+const ACESSOS = {
+  pastor:     { nome: 'Pastor',        desc: 'Acesso total' },
+  admin:      { nome: 'Administrador', desc: 'Acesso total' },
+  financeiro: { nome: 'Financeiro',    desc: 'Só o financeiro: lançamentos, contas, relatórios' },
+  lider:      { nome: 'Líder',         desc: 'Os ministérios em que é ★ líder: membros, cadastro e escala' },
+  membro:     { nome: 'Membro',        desc: 'Minha área: ver a escala, marcar os dias, pedir troca' },
+};
+const nomeAcesso = (p) => (ACESSOS[p] ? ACESSOS[p].nome : (p === 'contador' || p === 'tesoureiro' ? 'Financeiro' : p));
+const pelaTelefone = (p) => p === 'lider' || p === 'membro';
+const optAcesso = (sel) => Object.entries(ACESSOS).map(([k, v]) =>
+  `<option value="${k}"${k === sel ? ' selected' : ''}>${v.nome} — ${v.desc}</option>`).join('');
 
 VIEWS.usuarios = async () => {
+  const membros = await getJSON('membros?situacao=ativo');
+  const porId = Object.fromEntries(membros.map((m) => [String(m.id), m]));
+  const optMembros = `<datalist id="dl-membros">${membros.map((m) => `<option value="${esc(m.nome)}${m.telefone ? ' · ' + esc(m.telefone) : ''}" data-id="${m.id}"></option>`).join('')}</datalist>`;
+  const acharMembro = (txt) => membros.find((m) => (m.nome + (m.telefone ? ' · ' + m.telefone : '')) === txt || m.nome === txt);
+
   app.innerHTML = `
   <div class="painel">
-    <h2>Novo usuário</h2>
-    <p class="desc">O usuário recebe uma <b>senha provisória</b> (mostrada ao criar) e a troca no primeiro acesso.</p>
+    <h2>Novo acesso</h2>
+    <p class="desc">Líder e membro entram com o <b>telefone</b> do cadastro de membro. Pastor e financeiro entram com <b>e-mail</b>.
+      Todos recebem uma senha provisória e trocam no primeiro acesso.</p>
     <form id="f" class="form-grid">
-      <label>Nome *<input type="text" id="nome" required></label>
+      <label>Tipo de acesso *<select id="papel">${optAcesso('membro')}</select></label>
+      <label id="w-membro"><span>Pessoa (cadastro de membro)<span id="req-membro"> *</span></span>
+        <input type="text" id="membro" list="dl-membros" placeholder="Digite o nome..." autocomplete="off">${optMembros}</label>
       <div class="linha">
-        <label>E-mail *<input type="email" id="email" required></label>
-        <label>Papel<select id="papel">${optPapel('leitura')}</select></label>
+        <label>Nome *<input type="text" id="nome" required></label>
+        <label id="w-email"><span>E-mail *</span><input type="email" id="email"></label>
       </div>
-      <button type="submit">Criar usuário</button>
+      <button type="submit">Criar acesso</button>
       <p id="msg" class="erro"></p>
     </form>
   </div>
-  <div class="painel"><h2>Usuários da igreja</h2><div id="lista"></div></div>`;
+  <div class="painel"><h2>Quem tem acesso</h2><div id="lista"></div></div>`;
 
-  function mostrarSenha(titulo, senha) {
-    abrirModal(titulo, `<p class="desc" style="margin:0 0 12px">Compartilhe esta senha provisória com a pessoa. Ela troca no primeiro acesso.</p>
-      <div class="toolbar"><input class="cresce" id="sp" value="${esc(senha)}" readonly style="font-size:18px;font-weight:600;text-align:center"></div>`);
+  const $ = (id) => document.getElementById(id);
+  const ajustarForm = () => {
+    const tel = pelaTelefone($('papel').value);
+    $('req-membro').hidden = !tel;
+    $('w-email').style.display = tel ? 'none' : '';
+  };
+  $('papel').addEventListener('change', ajustarForm); ajustarForm();
+  $('membro').addEventListener('change', () => { const m = acharMembro($('membro').value); if (m && !$('nome').value) $('nome').value = m.nome; });
+
+  function mostrarAcesso(titulo, u, senha) {
+    const login = u.email || u.telefone || '';
+    const url = location.origin + location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/') + 'login.html';
+    const txt = `Olá, ${u.nome.split(' ')[0]}! Seu acesso ao sistema da igreja:\n${url}\nLogin: ${login}\nSenha provisória: ${senha}\n(no primeiro acesso você cria sua senha)`;
+    const fone = String(u.telefone || '').replace(/\D/g, '');
+    abrirModal(titulo, `<p class="desc" style="margin:0 0 12px">Mande pra pessoa. Ela troca a senha no primeiro acesso.</p>
+      <div class="acesso-box"><div><span>Login</span><b>${esc(login)}</b></div><div><span>Senha provisória</span><b>${esc(senha)}</b></div></div>
+      ${fone.length >= 10 ? `<a class="botao" target="_blank" rel="noopener" href="https://wa.me/55${fone}?text=${encodeURIComponent(txt)}">Enviar pelo WhatsApp</a>`
+        : `<textarea readonly rows="5" style="width:100%">${esc(txt)}</textarea>`}`);
   }
 
-  document.getElementById('f').addEventListener('submit', async (e) => {
+  $('f').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const msg = document.getElementById('msg');
+    const papel = $('papel').value, m = acharMembro($('membro').value);
+    if ($('membro').value && !m) { $('msg').textContent = 'Escolha a pessoa na lista.'; return; }
     const r = await api('usuarios', { method: 'POST', body: JSON.stringify({
-      nome: document.getElementById('nome').value,
-      email: document.getElementById('email').value,
-      papel: document.getElementById('papel').value,
+      nome: $('nome').value, papel, membro_id: m ? m.id : null,
+      email: pelaTelefone(papel) ? '' : $('email').value,
     }) });
     const d = await r.json();
-    if (!r.ok) { msg.textContent = d.erro; return; }
-    document.getElementById('f').reset();
-    listar();
-    mostrarSenha('Usuário criado', d.senha);
+    if (!r.ok) { $('msg').textContent = d.erro; return; }
+    $('msg').textContent = '';
+    const u = { nome: $('nome').value, email: pelaTelefone(papel) ? '' : $('email').value, telefone: m ? m.telefone : '' };
+    $('f').reset(); ajustarForm();
+    listar(); mostrarAcesso('Acesso criado', u, d.senha);
   });
 
   let cache = [];
   async function listar() {
     cache = await getJSON('usuarios');
-    document.getElementById('lista').innerHTML = tabela(cache, [
+    $('lista').innerHTML = tabela(cache, [
       ['Nome', (u) => esc(u.nome)],
-      ['E-mail', (u) => esc(u.email)],
-      ['Papel', (u) => esc(u.papel)],
+      ['Acesso', (u) => `<b>${esc(nomeAcesso(u.papel))}</b>` + (u.papel === 'lider' ? `<span class="us-sub">${u.lider_de ? '★ ' + esc(u.lider_de) : '<span class="us-alerta">ainda não é ★ líder de nenhum ministério</span>'}</span>` : '')],
+      ['Entra com', (u) => `<span class="nowrap">${esc(u.email || u.telefone || '—')}</span>`],
       ['Situação', (u) => `<span class="badge ${u.ativo ? 'ativo' : 'inativo'}">${u.ativo ? 'Ativo' : 'Inativo'}</span>${u.senha_provisoria ? ' <span class="badge pendente">senha provisória</span>' : ''}`],
-      ['', (u) => `<button class="acao-link" data-edit="${u.id}">✎ Editar</button>
-                   <button class="acao-link" data-reset="${u.id}">🔑 Resetar senha</button>`],
+      ['', (u) => `<span class="nowrap"><button class="acao-link" data-edit="${u.id}">✎ Editar</button>
+                   <button class="acao-link" data-reset="${u.id}">🔑 Nova senha</button></span>`],
     ], 'Nenhum usuário.');
     document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editar(cache.find((x) => String(x.id) === b.dataset.edit))));
     document.querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('Resetar a senha deste usuário? Será gerada uma nova senha provisória.')) return;
+      if (!confirm('Gerar uma nova senha provisória para este usuário?')) return;
       const r = await api('usuarios/' + b.dataset.reset + '/reset-senha', { method: 'POST' });
       const d = await r.json();
       if (!r.ok) { alert(d.erro); return; }
-      listar(); mostrarSenha('Senha resetada', d.senha);
+      listar(); mostrarAcesso('Nova senha', cache.find((x) => String(x.id) === b.dataset.reset), d.senha);
     }));
   }
 
   function editar(u) {
-    const m = abrirModal('Editar usuário', `
+    const mAtual = u.membro_id ? porId[String(u.membro_id)] : null;
+    const m = abrirModal('Editar acesso', `
       <form id="fe" class="form-grid" style="max-width:none">
         <label>Nome *<input type="text" id="e-nome" required value="${esc(u.nome)}"></label>
-        <label>E-mail<input type="email" value="${esc(u.email)}" disabled></label>
-        <label>Papel<select id="e-papel">${optPapel(u.papel)}</select></label>
-        <label class="check-linha"><input type="checkbox" id="e-ativo" ${u.ativo ? 'checked' : ''}> Usuário ativo</label>
+        <label>Tipo de acesso<select id="e-papel">${optAcesso(ACESSOS[u.papel] ? u.papel : 'financeiro')}</select></label>
+        <label>Pessoa (cadastro de membro)<input type="text" id="e-membro" list="dl-membros" autocomplete="off"
+          value="${mAtual ? esc(mAtual.nome + (mAtual.telefone ? ' · ' + mAtual.telefone : '')) : ''}"></label>
+        <label class="check-linha"><input type="checkbox" id="e-ativo" ${u.ativo ? 'checked' : ''}> Acesso ativo</label>
         <button type="submit">Salvar</button>
         <p id="e-msg" class="erro"></p>
       </form>`);
     m.el.querySelector('#fe').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const txt = m.el.querySelector('#e-membro').value, mem = txt ? acharMembro(txt) : null;
+      if (txt && !mem) { m.el.querySelector('#e-msg').textContent = 'Escolha a pessoa na lista.'; return; }
       const r = await api('usuarios/' + u.id, { method: 'PUT', body: JSON.stringify({
         nome: m.el.querySelector('#e-nome').value,
         papel: m.el.querySelector('#e-papel').value,
+        membro_id: mem ? mem.id : null,
         ativo: m.el.querySelector('#e-ativo').checked,
       }) });
       const d = await r.json();
@@ -1475,7 +1515,7 @@ VIEWS['membro-consultar'] = async () => {
         <label>Sexo<select id="e-sexo"><option value=""></option><option value="M">Masculino</option><option value="F">Feminino</option></select></label>
         <label>Bairro<input type="text" id="e-endereco"></label>
       </div>
-      <label class="check-linha"><input type="checkbox" id="e-ativo"> Membro ativo</label>
+      <label class="check-linha" ${acessoTotal() ? '' : 'hidden'}><input type="checkbox" id="e-ativo"> Membro ativo</label>
       <div class="linha"><button type="submit">Salvar alterações</button><button type="button" class="ghost" id="cancelar">Cancelar</button></div>
       <p id="e-msg" class="ok-msg"></p>
     </form>
@@ -1497,9 +1537,9 @@ VIEWS['membro-consultar'] = async () => {
       ['Telefone', (m) => esc(m.telefone || '—')],
       ['Nascimento', (m) => dataBR(m.data_nascimento) || '—'],
       ['Situação', (m) => `<span class="badge ${m.ativo ? 'ativo' : 'inativo'}">${m.ativo ? 'Ativo' : 'Inativo'}</span>`],
-      ['', (m) => `<button class="acao-link" data-edit="${m.id}">✎ Editar</button>
+      ['', (m) => `<button class="acao-link" data-edit="${m.id}">✎ Editar</button>` + (acessoTotal() ? `
                    <button class="acao-link" data-toggle="${m.id}">${m.ativo ? 'Inativar' : 'Ativar'}</button>
-                   <button class="acao-link acao-del" data-delmembro="${m.id}">✕ Excluir</button>`],
+                   <button class="acao-link acao-del" data-delmembro="${m.id}">✕ Excluir</button>` : '')],
     ]);
     document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => abrirEdicao(b.dataset.edit)));
     document.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', async () => {
@@ -2084,28 +2124,38 @@ function marcarAniversarioNoMenu(qtd) {
     const ms = document.getElementById('menu-super');
     if (ms) ms.style.display = '';
   }
-  if (me.usuario.papel === 'admin' || me.usuario.papel === 'pastor' || me.usuario.super_admin) {
-    const mu = document.getElementById('menu-usuarios');
-    if (mu) mu.style.display = '';
-  }
+  // ── o que cada acesso vê no menu ──
+  // total (pastor/admin) vê tudo; data-acesso lista quem mais vê o item ("" = só acesso total)
+  const acesso = me.usuario.acesso || 'total';
+  const total = acesso === 'total';
+  document.querySelectorAll('[data-acesso]').forEach((el) => {
+    const ok = total || el.dataset.acesso.split(',').includes(acesso);
+    if (!ok) el.style.display = 'none';
+  });
+  if (total) { const mu = document.getElementById('menu-usuarios'); if (mu) mu.style.display = ''; }
+  if (me.usuario.membro_id) { const mm = document.getElementById('menu-minha'); if (mm) mm.style.display = ''; }
   if (me.usuario.teste) {
     const bt = document.getElementById('badge-teste');
     if (bt) { bt.hidden = false; bt.title = 'Você está na área de testes — estes dados não são reais.'; }
     document.title = '[TESTE] ' + document.title;
     // Escalas ainda em testes: menu visível só na área de teste
     const esc = document.getElementById('menu-escalas');
-    if (esc) esc.style.display = '';
+    if (esc && (total || acesso === 'lider')) esc.style.display = '';
   }
   initShell();
-  navegar('dashboard');
+  const inicio = (total || acesso === 'financeiro') ? 'dashboard'
+    : acesso === 'lider' && me.usuario.teste ? 'escalas-escalar'
+    : me.usuario.membro_id ? 'minha' : 'membro-consultar';
+  navegar(inicio);
   if (me.usuario.senha_provisoria) trocaSenhaObrigatoria(() => versiculoDoDia());
   else versiculoDoDia();
 
+  if (!(total || acesso === 'financeiro' || acesso === 'lider')) return;
   try {
     const aniv = await getJSON('membros/aniversariantes');
     const hoje = aniv.filter((a) => a.hoje).length;
     if (hoje) marcarAniversarioNoMenu(hoje);
   } catch (e) { /* sem bloquear o app */ }
 
-  atualizarAvisoContas();
+  if (total || acesso === 'financeiro') atualizarAvisoContas();
 })();

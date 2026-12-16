@@ -1,6 +1,17 @@
 const express = require('express');
 const db = require('../db');
+const { papel } = require('../acesso');
 const router = express.Router();
+
+// financeiro consulta e cadastra (o "+" do lançar dízimo); líder cadastra e edita;
+// excluir/inativar só quem tem acesso total
+router.use((req, res, next) => {
+  const p = papel(req.session.usuario);
+  if (req.method === 'GET' || p === 'total') return next();
+  if (req.method === 'POST' && req.path === '/' && (p === 'lider' || p === 'financeiro')) return next();
+  if (p === 'lider' && req.method === 'PUT') return next();
+  return res.status(403).json({ erro: 'Seu acesso não permite alterar este cadastro.' });
+});
 
 // Lista membros (filtros: busca, situacao=ativo|inativo)
 router.get('/', async (req, res) => {
@@ -66,10 +77,11 @@ router.put('/:id', async (req, res) => {
   const { nome, telefone, endereco, data_nascimento, sexo, ativo } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Nome é obrigatório' });
   await db.query(
-    `UPDATE membros SET nome=$1, telefone=$2, endereco=$3, data_nascimento=$4, sexo=$5, ativo=$6
+    `UPDATE membros SET nome=$1, telefone=$2, endereco=$3, data_nascimento=$4, sexo=$5,
+            ativo = CASE WHEN $9 THEN $6 ELSE ativo END
      WHERE id=$7 AND igreja_id=$8`,
     [nome.trim(), telefone || '', endereco || '', data_nascimento || null, sexo || null,
-     ativo !== false, req.params.id, igreja_id]
+     ativo !== false, req.params.id, igreja_id, papel(req.session.usuario) === 'total']
   );
   res.json({ ok: true });
 });

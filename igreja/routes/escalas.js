@@ -6,6 +6,28 @@ const router = express.Router();
 
 const ig = (req) => req.session.usuario.igreja_id;
 
+// ── Acesso ──
+// pastor/admin: tudo. líder: só os ministérios em que é ★ líder (req.escopo = [ids]).
+const { papel, meusMinisterios } = require('../acesso');
+router.use(async (req, res, next) => {
+  try {
+    req.escopo = papel(req.session.usuario) === 'lider' ? await meusMinisterios(req.session.usuario) : null;
+    next();
+  } catch (e) { next(e); }
+});
+const NEGADO = { erro: 'Isso fica com o pastor. Seu acesso de líder cobre só os seus ministérios.' };
+const soPastor = (req, res, next) => (req.escopo ? res.status(403).json(NEGADO) : next());
+const podeMin = (req, minId) => !req.escopo || req.escopo.includes(Number(minId));
+const negar = (res) => res.status(403).json(NEGADO);
+// membro está em algum ministério do líder?
+async function podeMembro(req, membroId) {
+  if (!req.escopo) return true;
+  const r = await db.query('SELECT 1 FROM ministerio_membros WHERE membro_id=$1 AND ministerio_id = ANY($2) LIMIT 1', [membroId, req.escopo]);
+  return r.rows.length > 0;
+}
+const minDaFuncao = async (id, igId) => ((await db.query('SELECT ministerio_id FROM funcoes WHERE id=$1 AND igreja_id=$2', [id, igId])).rows[0] || {}).ministerio_id;
+const minDaBanda = async (id, igId) => ((await db.query('SELECT ministerio_id FROM bandas WHERE id=$1 AND igreja_id=$2', [id, igId])).rows[0] || {}).ministerio_id;
+
 // soma dias a uma data 'YYYY-MM-DD' sem cair na armadilha de fuso
 const addDias = (iso, n) => {
   const [a, m, d] = iso.split('-').map(Number);
@@ -23,14 +45,15 @@ router.get('/ministerios', async (req, res) => {
     `SELECT m.*, (SELECT COUNT(*) FROM ministerio_membros mm WHERE mm.ministerio_id = m.id) AS qtd_membros,
             COALESCE((SELECT string_agg(me.nome, ', ' ORDER BY me.nome) FROM ministerio_membros mm
                         JOIN membros me ON me.id=mm.membro_id WHERE mm.ministerio_id=m.id AND mm.lider), '') AS lideres
-     FROM ministerios m WHERE m.igreja_id=$1 ORDER BY m.nome`,
-    [ig(req)]
+     FROM ministerios m WHERE m.igreja_id=$1 AND ($2::int[] IS NULL OR m.id = ANY($2)) ORDER BY m.nome`,
+    [ig(req), req.escopo]
   );
   res.json(rows);
 });
 
 // Detalhe de um ministério + os membros que fazem parte
 router.get('/ministerios/:id', async (req, res) => {
+  if (!podeMin(req, req.params.id)) return negar(res);
   const { rows } = await db.query(
     'SELECT * FROM ministerios WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]
   );
@@ -51,6 +74,7 @@ router.get('/ministerios/:id', async (req, res) => {
 
 // ── Funções (cargos) de um ministério ──
 router.post('/ministerios/:id/funcoes', async (req, res) => {
+  if (!podeMin(req, req.params.id)) return negar(res);
   const { nome, casal } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Informe o nome da função' });
   const qtd = Math.max(0, Number(req.body.qtd_padrao));
@@ -64,6 +88,7 @@ router.post('/ministerios/:id/funcoes', async (req, res) => {
 });
 
 router.put('/funcoes/:id', async (req, res) => {
+  if (req.escopo && !podeMin(req, await minDaFuncao(req.params.id, ig(req)))) return negar(res);
   const { nome, casal } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Informe o nome' });
   const qtd = Math.max(0, Number(req.body.qtd_padrao));
@@ -73,6 +98,7 @@ router.put('/funcoes/:id', async (req, res) => {
 });
 
 router.delete('/funcoes/:id', async (req, res) => {
+  if (req.escopo && !podeMin(req, await minDaFuncao(req.params.id, ig(req)))) return negar(res);
   await db.query('DELETE FROM funcoes WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   res.json({ ok: true });
 });
@@ -80,6 +106,7 @@ router.delete('/funcoes/:id', async (req, res) => {
 // ── Cônjuge de um membro (mútuo) ──
 router.put('/membros/:id/conjuge', async (req, res) => {
   const id = Number(req.params.id);
+  if (!(await podeMembro(req, id))) return negar(res);
   const c = req.body.conjuge_id ? Number(req.body.conjuge_id) : null;
   const meu = await db.query('SELECT conjuge_id FROM membros WHERE id=$1 AND igreja_id=$2', [id, ig(req)]);
   if (!meu.rows.length) return res.status(404).json({ erro: 'Membro não encontrado' });
@@ -121,7 +148,7 @@ router.get('/necessidades', async (req, res) => {
   res.json(rows);
 });
 
-router.put('/necessidades', async (req, res) => {
+router.put('/necessidades', soPastor, async (req, res) => {
   const fixo = req.body.culto_fixo_id ? Number(req.body.culto_fixo_id) : null;
   const evento = req.body.evento_id ? Number(req.body.evento_id) : null;
   if (!fixo && !evento) return res.status(400).json({ erro: 'Informe o culto fixo ou evento' });
@@ -149,7 +176,7 @@ router.put('/necessidades', async (req, res) => {
   } finally { client.release(); }
 });
 
-router.post('/ministerios', async (req, res) => {
+router.post('/ministerios', soPastor, async (req, res) => {
   const { nome, cor, descricao, usa_bandas } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Informe o nome do ministério' });
   const { rows } = await db.query(
@@ -159,7 +186,7 @@ router.post('/ministerios', async (req, res) => {
   res.status(201).json(rows[0]);
 });
 
-router.put('/ministerios/:id', async (req, res) => {
+router.put('/ministerios/:id', soPastor, async (req, res) => {
   const { nome, cor, descricao, ativo, usa_bandas } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Informe o nome do ministério' });
   await db.query(
@@ -169,7 +196,7 @@ router.put('/ministerios/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-router.delete('/ministerios/:id', async (req, res) => {
+router.delete('/ministerios/:id', soPastor, async (req, res) => {
   await db.query('DELETE FROM ministerios WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   res.json({ ok: true });
 });
@@ -177,9 +204,15 @@ router.delete('/ministerios/:id', async (req, res) => {
 // Define a lista de membros de um ministério (substitui a atual) + funções de cada um
 router.put('/ministerios/:id/membros', async (req, res) => {
   const idMin = req.params.id;
+  if (!podeMin(req, idMin)) return negar(res);
   const ids = Array.isArray(req.body.membros) ? req.body.membros.map(Number).filter(Boolean) : [];
   const funcMap = req.body.funcoes && typeof req.body.funcoes === 'object' ? req.body.funcoes : {};
-  const lideres = new Set((Array.isArray(req.body.lideres) ? req.body.lideres : []).map(Number));
+  let lideres = new Set((Array.isArray(req.body.lideres) ? req.body.lideres : []).map(Number));
+  if (req.escopo) {
+    // líder não escolhe líderes nem tira um líder do ministério: isso é com o pastor
+    lideres = new Set((await db.query('SELECT membro_id FROM ministerio_membros WHERE ministerio_id=$1 AND lider', [idMin])).rows.map((r) => r.membro_id));
+    for (const l of lideres) if (!ids.includes(l)) ids.push(l);
+  }
   const dono = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [idMin, ig(req)]);
   if (!dono.rows.length) return res.status(404).json({ erro: 'Ministério não encontrado' });
   const funcOk = new Set((await db.query('SELECT id FROM funcoes WHERE ministerio_id=$1', [idMin])).rows.map((r) => r.id));
@@ -214,6 +247,7 @@ router.put('/ministerios/:id/membros', async (req, res) => {
 
 // Lista as bandas de um ministério (com os membros fixos por função)
 router.get('/ministerios/:id/bandas', async (req, res) => {
+  if (!podeMin(req, req.params.id)) return negar(res);
   const dono = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   if (!dono.rows.length) return res.status(404).json({ erro: 'Ministério não encontrado' });
   const { rows } = await db.query(
@@ -236,6 +270,7 @@ router.get('/ministerios/:id/bandas', async (req, res) => {
 // funções ausentes/vazias = posições variáveis.
 router.post('/ministerios/:id/bandas', async (req, res) => {
   const idMin = Number(req.params.id);
+  if (!podeMin(req, idMin)) return negar(res);
   const { nome } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Informe o nome da banda' });
   const dono = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [idMin, ig(req)]);
@@ -268,6 +303,7 @@ router.post('/ministerios/:id/bandas', async (req, res) => {
 // Atualiza banda (nome + membros fixos por função)
 router.put('/bandas/:id', async (req, res) => {
   const bandaId = Number(req.params.id);
+  if (req.escopo && !podeMin(req, await minDaBanda(bandaId, ig(req)))) return negar(res);
   const { nome } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Informe o nome da banda' });
   const b = await db.query('SELECT ministerio_id FROM bandas WHERE id=$1 AND igreja_id=$2', [bandaId, ig(req)]);
@@ -296,6 +332,7 @@ router.put('/bandas/:id', async (req, res) => {
 });
 
 router.delete('/bandas/:id', async (req, res) => {
+  if (req.escopo && !podeMin(req, await minDaBanda(req.params.id, ig(req)))) return negar(res);
   await db.query('DELETE FROM bandas WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   res.json({ ok: true });
 });
@@ -311,6 +348,7 @@ router.post('/eventos/:id/aplicar-banda', async (req, res) => {
   const b = await db.query('SELECT ministerio_id FROM bandas WHERE id=$1 AND igreja_id=$2', [bandaId, igId]);
   if (!b.rows.length) return res.status(404).json({ erro: 'Banda não encontrada' });
   const minId = b.rows[0].ministerio_id;
+  if (!podeMin(req, minId)) return negar(res);
   const membros = await db.query('SELECT funcao_id, membro_id FROM banda_membros WHERE banda_id=$1', [bandaId]);
   let aplicados = 0, jaOcupados = 0;
   for (const m of membros.rows) {
@@ -348,7 +386,7 @@ router.get('/eventos', async (req, res) => {
   res.json(rows);
 });
 
-router.post('/eventos', async (req, res) => {
+router.post('/eventos', soPastor, async (req, res) => {
   const { titulo, tipo, data, hora, observacao } = req.body;
   if (!titulo || !titulo.trim()) return res.status(400).json({ erro: 'Informe o título' });
   if (!data) return res.status(400).json({ erro: 'Informe a data' });
@@ -360,7 +398,7 @@ router.post('/eventos', async (req, res) => {
   res.status(201).json(rows[0]);
 });
 
-router.put('/eventos/:id', async (req, res) => {
+router.put('/eventos/:id', soPastor, async (req, res) => {
   const { titulo, tipo, data, hora, observacao } = req.body;
   if (!titulo || !titulo.trim()) return res.status(400).json({ erro: 'Informe o título' });
   if (!data) return res.status(400).json({ erro: 'Informe a data' });
@@ -379,7 +417,7 @@ router.get('/cultos-fixos', async (req, res) => {
   res.json(rows);
 });
 
-router.post('/cultos-fixos', async (req, res) => {
+router.post('/cultos-fixos', soPastor, async (req, res) => {
   const { titulo, dias, hora } = req.body;
   const tipo = norm(req.body.tipo || 'culto');
   const lista = (Array.isArray(dias) ? dias : [dias]).map(Number).filter((d) => d >= 0 && d <= 6);
@@ -396,7 +434,7 @@ router.post('/cultos-fixos', async (req, res) => {
   res.status(201).json({ ok: true, criados: criados.length, ids: criados.map((c) => c.id) });
 });
 
-router.put('/cultos-fixos/:id', async (req, res) => {
+router.put('/cultos-fixos/:id', soPastor, async (req, res) => {
   const { titulo, dia_semana, hora } = req.body;
   if (!titulo || !titulo.trim()) return res.status(400).json({ erro: 'Informe o título' });
   const tipo = norm(req.body.tipo || 'culto');
@@ -413,7 +451,7 @@ router.put('/cultos-fixos/:id', async (req, res) => {
 });
 
 // Duplica um culto fixo: mesmo dia/horário e as mesmas vagas (escalas NÃO são copiadas)
-router.post('/cultos-fixos/:id/duplicar', async (req, res) => {
+router.post('/cultos-fixos/:id/duplicar', soPastor, async (req, res) => {
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
@@ -438,7 +476,7 @@ router.post('/cultos-fixos/:id/duplicar', async (req, res) => {
 });
 
 // Excluir SÓ um dia de um evento fixo (ex.: domingo que cai no Natal). Apaga a escala daquele dia.
-router.post('/cultos-fixos/:id/excecao', async (req, res) => {
+router.post('/cultos-fixos/:id/excecao', soPastor, async (req, res) => {
   const data = req.body.data;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data || '')) return res.status(400).json({ erro: 'Data inválida' });
   const fx = await db.query('SELECT 1 FROM cultos_fixos WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
@@ -456,7 +494,7 @@ router.get('/cultos-fixos/:id/excecoes', async (req, res) => {
   res.json(rows.map((r) => r.data));
 });
 // Volta um dia excluído
-router.delete('/cultos-fixos/:id/excecao/:data', async (req, res) => {
+router.delete('/cultos-fixos/:id/excecao/:data', soPastor, async (req, res) => {
   await db.query(
     `DELETE FROM culto_fixo_excecoes x USING cultos_fixos f
       WHERE x.culto_fixo_id=f.id AND f.id=$1 AND f.igreja_id=$2 AND x.data=$3`, [req.params.id, ig(req), req.params.data]
@@ -464,7 +502,7 @@ router.delete('/cultos-fixos/:id/excecao/:data', async (req, res) => {
   res.json({ ok: true });
 });
 
-router.delete('/cultos-fixos/:id', async (req, res) => {
+router.delete('/cultos-fixos/:id', soPastor, async (req, res) => {
   await db.query('DELETE FROM cultos_fixos WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   res.json({ ok: true });
 });
@@ -490,7 +528,7 @@ router.post('/ocorrencia', async (req, res) => {
   res.json({ id: rows[0].id });
 });
 
-router.delete('/eventos/:id', async (req, res) => {
+router.delete('/eventos/:id', soPastor, async (req, res) => {
   // ?serie=1 remove todos os cultos da mesma série semanal
   if (req.query.serie === '1') {
     const r = await db.query(
@@ -514,18 +552,20 @@ router.get('/eventos/:id/escala', async (req, res) => {
   );
   if (!ev.rows.length) return res.status(404).json({ erro: 'Evento não encontrado' });
 
-  const mins = await db.query('SELECT * FROM ministerios WHERE igreja_id=$1 AND ativo=TRUE ORDER BY nome', [ig(req)]);
+  const sc = req.escopo;   // líder: só os ministérios dele
+  const mins = await db.query('SELECT * FROM ministerios WHERE igreja_id=$1 AND ativo=TRUE AND ($2::int[] IS NULL OR id = ANY($2)) ORDER BY nome', [ig(req), sc]);
   const esc = await db.query(
     `SELECT s.id, s.ministerio_id, s.membro_id, s.funcao_id, me.nome AS membro_nome, f.nome AS funcao_nome, f.casal
      FROM escalas s JOIN membros me ON me.id = s.membro_id LEFT JOIN funcoes f ON f.id = s.funcao_id
-     WHERE s.evento_id=$1 ORDER BY me.nome`, [evId]
+     WHERE s.evento_id=$1 AND ($2::int[] IS NULL OR s.ministerio_id = ANY($2)) ORDER BY me.nome`, [evId, sc]
   );
   // necessidades: do molde do culto fixo (se for ocorrência) ou do próprio evento
   const nec = await db.query(
     `SELECT n.funcao_id, n.quantidade, f.nome AS funcao, f.casal, mi.id AS ministerio_id, mi.nome AS ministerio, mi.cor
      FROM evento_necessidades n JOIN funcoes f ON f.id=n.funcao_id JOIN ministerios mi ON mi.id=f.ministerio_id
      WHERE n.igreja_id=$1 AND ( n.evento_id=$2 OR (n.culto_fixo_id=$3 AND $3 IS NOT NULL) )
-     ORDER BY mi.nome, f.nome`, [ig(req), evId, ev.rows[0].culto_fixo_id]
+       AND ($4::int[] IS NULL OR mi.id = ANY($4))
+     ORDER BY mi.nome, f.nome`, [ig(req), evId, ev.rows[0].culto_fixo_id, sc]
   );
   // disponibilidade marcada pelos membros para a data deste evento (Fase 3)
   const disp = await db.query(
@@ -553,6 +593,7 @@ router.post('/escala', async (req, res) => {
   );
   const v = ok.rows[0];
   if (!v || v.e == null || v.m == null) return res.status(400).json({ erro: 'Registro inválido' });
+  if (!podeMin(req, ministerio_id)) return negar(res);
 
   // a função é casal?
   let casal = false, fid = funcao_id ? Number(funcao_id) : null;
@@ -586,10 +627,11 @@ router.post('/escala', async (req, res) => {
 router.delete('/escala/:id', async (req, res) => {
   const igId = ig(req);
   const r = await db.query(
-    `SELECT s.evento_id, s.funcao_id, s.membro_id, f.casal, me.conjuge_id
+    `SELECT s.evento_id, s.funcao_id, s.membro_id, s.ministerio_id, f.casal, me.conjuge_id
      FROM escalas s LEFT JOIN funcoes f ON f.id=s.funcao_id JOIN membros me ON me.id=s.membro_id
      WHERE s.id=$1 AND s.igreja_id=$2`, [req.params.id, igId]
   );
+  if (r.rows[0] && !podeMin(req, r.rows[0].ministerio_id)) return negar(res);
   await db.query('DELETE FROM escalas WHERE id=$1 AND igreja_id=$2', [req.params.id, igId]);
   // função de casal: remove o cônjuge da mesma função/evento também
   const row = r.rows[0];
@@ -630,7 +672,7 @@ router.get('/membros', async (req, res) => {
     `SELECT DISTINCT me.id, me.nome, me.telefone, me.cadastro_pendente
      FROM membros me JOIN ministerio_membros mm ON mm.membro_id = me.id
      JOIN ministerios mi ON mi.id = mm.ministerio_id
-     WHERE me.igreja_id=$1 ORDER BY me.nome`, [igId]
+     WHERE me.igreja_id=$1 AND ($2::int[] IS NULL OR mi.id = ANY($2)) ORDER BY me.nome`, [igId, req.escopo]
   );
   // ministérios de cada um
   const mins = await db.query(
@@ -660,6 +702,7 @@ router.post('/membros/pre-cadastro', async (req, res) => {
   const telefone = String(req.body.telefone || '').trim();
   if (!nome) return res.status(400).json({ erro: 'Informe o nome' });
   if (somenteDigitos(telefone).length < 10) return res.status(400).json({ erro: 'Informe o telefone com DDD' });
+  if (req.escopo && !podeMin(req, req.body.ministerio_id)) return negar(res);
   const dup = await db.query(
     `SELECT id, nome FROM membros WHERE igreja_id=$1 AND regexp_replace(coalesce(telefone,''),'\\D','','g') = $2 LIMIT 1`,
     [igId, somenteDigitos(telefone)]
@@ -680,6 +723,7 @@ router.post('/membros/pre-cadastro', async (req, res) => {
 });
 // Link pra pessoa completar o cadastro (só enquanto estiver pendente)
 router.post('/membros/:id/link-cadastro', async (req, res) => {
+  if (!(await podeMembro(req, req.params.id))) return negar(res);
   const m = await db.query('SELECT cadastro_pendente, cadastro_token FROM membros WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   if (!m.rows.length) return res.status(404).json({ erro: 'Membro não encontrado' });
   if (!m.rows[0].cadastro_pendente) return res.status(400).json({ erro: 'Esta pessoa já completou o cadastro.' });
@@ -691,6 +735,7 @@ router.post('/membros/:id/link-cadastro', async (req, res) => {
 // ── Token público do membro (link de disponibilidade) ──
 router.post('/membros/:id/token', async (req, res) => {
   const id = Number(req.params.id);
+  if (!(await podeMembro(req, id))) return negar(res);
   const m = await db.query('SELECT escala_token FROM membros WHERE id=$1 AND igreja_id=$2', [id, ig(req)]);
   if (!m.rows.length) return res.status(404).json({ erro: 'Membro não encontrado' });
   let token = m.rows[0].escala_token;
@@ -720,8 +765,9 @@ router.post('/eventos/:id/gerar', async (req, res) => {
   const nec = await db.query(
     `SELECT n.funcao_id, n.quantidade, f.nome AS funcao, f.casal, f.ministerio_id
        FROM evento_necessidades n JOIN funcoes f ON f.id=n.funcao_id
-      WHERE n.igreja_id=$1 AND ( n.evento_id=$2 OR (n.culto_fixo_id=$3 AND $3 IS NOT NULL) )`,
-    [igId, evId, fixoId]
+      WHERE n.igreja_id=$1 AND ( n.evento_id=$2 OR (n.culto_fixo_id=$3 AND $3 IS NOT NULL) )
+        AND ($4::int[] IS NULL OR f.ministerio_id = ANY($4))`,
+    [igId, evId, fixoId, req.escopo]
   );
   if (!nec.rows.length) return res.status(400).json({ erro: 'Defina as vagas deste culto/evento antes de gerar.' });
 
@@ -815,10 +861,15 @@ router.post('/eventos/:id/gerar', async (req, res) => {
 const podeLiberar = (u) => u.super_admin || u.papel === 'admin' || u.papel === 'pastor';
 
 // Dados do mês: ocorrências do mês, quem precisa responder, e a escala (se já gerada)
-async function dadosDoMes(igId, mes) {
+// escopo = ministérios do líder (null = todos). Com escopo, só as vagas e as pessoas desses ministérios.
+async function dadosDoMes(igId, mes, escopo) {
   const [ini, fim] = intervaloMes(mes);
   const st = (await db.query('SELECT * FROM escala_meses WHERE igreja_id=$1 AND mes=$2', [igId, mes])).rows[0] || null;
-  const occs = await anexarNecessidades(igId, await ocorrencias(igId, ini, fim));
+  let occs = await anexarNecessidades(igId, await ocorrencias(igId, ini, fim));
+  if (escopo) {
+    occs.forEach((o) => (o.nec = o.nec.filter((n) => escopo.includes(n.ministerio_id))));
+    occs = occs.filter((o) => o.nec.length);
+  }
   const minIds = [...new Set(occs.flatMap((o) => o.nec.map((n) => n.ministerio_id)))];
   // pessoas dos ministérios que vão atuar no mês
   const pessoas = minIds.length ? (await db.query(
@@ -840,7 +891,7 @@ async function dadosDoMes(igId, mes) {
 router.get('/meses/:mes', async (req, res) => {
   const igId = ig(req), mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
-  const { st, occs, pessoas, resp, dias } = await dadosDoMes(igId, mes);
+  const { st, occs, pessoas, resp, dias } = await dadosDoMes(igId, mes, req.escopo);
   // escala atual das ocorrências já criadas
   const ids = occs.filter((o) => o.id).map((o) => o.id);
   const esc = ids.length ? (await db.query(
@@ -849,10 +900,20 @@ router.get('/meses/:mes', async (req, res) => {
   )).rows : [];
   const qtdNoMes = {};
   esc.forEach((r) => (qtdNoMes[r.membro_id] = (qtdNoMes[r.membro_id] || 0) + 1));
+  // líder: a parte dele conta como "escalada" quando já gerou a escala dos ministérios dele
+  let status = st ? st.status : 'fechado';
+  if (req.escopo && status === 'aberto') {
+    const [ini, fim] = intervaloMes(mes);
+    const g = await db.query(
+      `SELECT 1 FROM escalas s JOIN eventos e ON e.id=s.evento_id
+        WHERE e.igreja_id=$1 AND e.data BETWEEN $2 AND $3 AND s.auto AND s.ministerio_id = ANY($4) LIMIT 1`, [igId, ini, fim, req.escopo]);
+    if (g.rows.length) status = 'escalado';
+  }
   res.json({
-    mes, status: st ? st.status : 'fechado',
+    mes, status,
     liberado_por: st ? st.liberado_por : '', liberado_em: st ? st.liberado_em : null, gerado_em: st ? st.gerado_em : null,
     pode_liberar: podeLiberar(req.session.usuario),
+    lider: !!req.escopo,
     ocorrencias: occs.map((o) => ({
       id: o.id, fixo_id: o.fixo_id, titulo: o.titulo, tipo: o.tipo, hora: o.hora, data: o.data,
       vagas: o.nec.map((n) => ({ funcao_id: n.funcao_id, funcao: n.funcao, casal: n.casal, quantidade: n.quantidade,
@@ -867,7 +928,7 @@ router.get('/meses/:mes', async (req, res) => {
   });
 });
 
-router.post('/meses/:mes/liberar', async (req, res) => {
+router.post('/meses/:mes/liberar', soPastor, async (req, res) => {
   const u = req.session.usuario, mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
   if (!podeLiberar(u)) return res.status(403).json({ erro: 'Só o pastor (ou administrador) libera o mês.' });
@@ -884,6 +945,7 @@ router.post('/meses/:mes/sem-dias/:membro', async (req, res) => {
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
   const m = await db.query('SELECT 1 FROM membros WHERE id=$1 AND igreja_id=$2', [req.params.membro, igId]);
   if (!m.rows.length) return res.status(404).json({ erro: 'Membro não encontrado' });
+  if (!(await podeMembro(req, req.params.membro))) return negar(res);
   const [ini, fim] = intervaloMes(mes);
   await db.query('DELETE FROM disponibilidades WHERE membro_id=$1 AND data BETWEEN $2 AND $3', [req.params.membro, ini, fim]);
   await db.query(
@@ -897,10 +959,11 @@ router.post('/meses/:mes/sem-dias/:membro', async (req, res) => {
 router.post('/meses/:mes/gerar', async (req, res) => {
   const igId = ig(req), mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
-  const { st, occs: todas, pessoas, resp, dias } = await dadosDoMes(igId, mes);
+  const sc = req.escopo;
+  const { st, occs: todas, pessoas, resp, dias } = await dadosDoMes(igId, mes, sc);
   if (!st) return res.status(400).json({ erro: 'O mês ainda não foi liberado pelo pastor.' });
   const occs = todas.filter((o) => o.nec.length);
-  if (!occs.length) return res.status(400).json({ erro: 'Nenhum culto/evento deste mês tem ministérios configurados.' });
+  if (!occs.length) return res.status(400).json({ erro: sc ? 'Nenhum culto/evento deste mês usa os seus ministérios.' : 'Nenhum culto/evento deste mês tem ministérios configurados.' });
   const pend = pessoas.filter((p) => !resp[p.id]);
   if (pend.length) return res.status(400).json({ erro: `Ainda falta ${pend.length} pessoa(s) marcar os dias.`, pendentes: pend.map((p) => p.nome) });
 
@@ -936,8 +999,9 @@ router.post('/meses/:mes/gerar', async (req, res) => {
     const [ini, fim] = intervaloMes(mes);
     // refaz só o automático do mês
     await client.query(
-      `DELETE FROM escalas s USING eventos e WHERE s.evento_id=e.id AND e.igreja_id=$1 AND e.data BETWEEN $2 AND $3 AND s.auto=TRUE`,
-      [igId, ini, fim]
+      `DELETE FROM escalas s USING eventos e WHERE s.evento_id=e.id AND e.igreja_id=$1 AND e.data BETWEEN $2 AND $3 AND s.auto=TRUE
+          AND ($4::int[] IS NULL OR s.ministerio_id = ANY($4))`,
+      [igId, ini, fim, sc]
     );
     // o que já está escalado (manual/bandas) conta no equilíbrio
     const ja = (await client.query(
@@ -1019,13 +1083,32 @@ router.post('/meses/:mes/gerar', async (req, res) => {
       await inserir(esc.id, v); marca(esc.id, v.o.data, v.n.ministerio_id); escalados++;
       if (v.n.casal) { await inserir(esc.conjuge_id, v); marca(esc.conjuge_id, v.o.data, v.n.ministerio_id); escalados++; }
     }
-    await client.query(`UPDATE escala_meses SET status='escalado', gerado_em=NOW() WHERE igreja_id=$1 AND mes=$2`, [igId, mes]);
+    // o mês só vira "escalado" quando o pastor gera o todo (o líder gera só a parte dele)
+    if (!sc) await client.query(`UPDATE escala_meses SET status='escalado', gerado_em=NOW() WHERE igreja_id=$1 AND mes=$2`, [igId, mes]);
     await client.query('COMMIT');
     res.json({ ok: true, escalados, faltando: Object.values(faltando) });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     console.error(e); res.status(500).json({ erro: 'Erro ao gerar a escala do mês' });
   } finally { client.release(); }
+});
+
+// Trocas do mês (pedidos abertos e feitos) — o líder vê só as dos ministérios dele
+router.get('/trocas/:mes', async (req, res) => {
+  if (!mesValido(req.params.mes)) return res.status(400).json({ erro: 'Mês inválido' });
+  const [ini, fim] = intervaloMes(req.params.mes);
+  const { rows } = await db.query(
+    `SELECT t.id, t.status, t.motivo, to_char(e.data,'YYYY-MM-DD') AS data, e.hora, e.titulo,
+            mi.nome AS ministerio, mi.cor, f.nome AS funcao, so.nome AS solicitante, su.nome AS substituto
+       FROM escala_trocas t JOIN eventos e ON e.id=t.evento_id
+       LEFT JOIN escalas s ON s.id=t.escala_id
+       LEFT JOIN funcoes f ON f.id=t.funcao_id
+       JOIN ministerios mi ON mi.id = COALESCE(s.ministerio_id, f.ministerio_id)
+       JOIN membros so ON so.id=t.solicitante_id LEFT JOIN membros su ON su.id=t.substituto_id
+      WHERE t.igreja_id=$1 AND e.data BETWEEN $2 AND $3 AND t.status IN ('aberta','feita')
+        AND ($4::int[] IS NULL OR mi.id = ANY($4))
+      ORDER BY e.data, e.hora`, [ig(req), ini, fim, req.escopo]);
+  res.json(rows);
 });
 
 module.exports = router;

@@ -35,8 +35,9 @@
   //  MINISTÉRIOS
   // ══════════════════════════════════════════════
   VIEWS['escalas-ministerios'] = async () => {
+    const T = acessoTotal();   // líder: só os ministérios dele, sem criar/editar/excluir
     app.innerHTML = `
-    <div class="painel">
+    <div class="painel" ${T ? '' : 'hidden'}>
       <h2>Novo ministério</h2>
       <form id="fm" class="form-grid">
         <div class="linha">
@@ -79,9 +80,9 @@
         ['', (m) => `<button class="acao-link" data-funcoes="${m.id}">Funções</button>
                      <button class="acao-link" data-membros="${m.id}">Membros</button>
                      ${m.usa_bandas ? `<button class="acao-link" data-bandas="${m.id}">Bandas</button>` : ''}
-                     <button class="acao-link" data-edit="${m.id}">✎ Editar</button>
-                     <button class="acao-link acao-del" data-del="${m.id}">✕ Excluir</button>`],
-      ], 'Nenhum ministério criado ainda.');
+                     ${T ? `<button class="acao-link" data-edit="${m.id}">✎ Editar</button>
+                     <button class="acao-link acao-del" data-del="${m.id}">✕ Excluir</button>` : ''}`],
+      ], T ? 'Nenhum ministério criado ainda.' : 'Você ainda não é ★ líder de nenhum ministério. Peça ao pastor.');
 
       document.querySelectorAll('[data-funcoes]').forEach((b) => b.addEventListener('click', () => gerirFuncoes(b.dataset.funcoes)));
       document.querySelectorAll('[data-membros]').forEach((b) => b.addEventListener('click', () => gerirMembros(b.dataset.membros)));
@@ -194,8 +195,10 @@
           ? equipe.map((mid) => `<div class="mb2-item mb2-item-col">
                <div class="mb2-row"><span>${esc(porId[mid] ? porId[mid].nome : '—')}
                    ${porId[mid] && porId[mid].cadastro_pendente ? `<button type="button" class="tag-pendente" data-linkcad="${mid}" title="Reenviar o link do cadastro">cadastro pendente · 🔗 link</button>` : ''}</span>
-                 <span class="mb2-acoes"><button type="button" class="lider-chip ${lideres.has(mid) ? 'on' : ''}" data-lider="${mid}" title="Líder do ministério">★ Líder</button>
-                 <button class="mb2-rem" data-rem="${mid}" title="Remover">✕</button></span></div>
+                 <span class="mb2-acoes">${acessoTotal()
+                   ? `<button type="button" class="lider-chip ${lideres.has(mid) ? 'on' : ''}" data-lider="${mid}" title="Líder do ministério">★ Líder</button>
+                      <button class="mb2-rem" data-rem="${mid}" title="Remover">✕</button>`
+                   : (lideres.has(mid) ? '<span class="lider-chip on">★ Líder</span>' : `<button class="mb2-rem" data-rem="${mid}" title="Remover">✕</button>`)}</span></div>
                ${funcoes.length ? `<div class="mb2-funcs">${funcoes.map((f) => `<button type="button" class="fn-chip ${(fnDe[mid] || new Set()).has(f.id) ? 'on' : ''}" data-m="${mid}" data-f="${f.id}">${esc(f.nome)}</button>`).join('')}</div>` : ''}
                ${temCasal ? `<div class="mb2-conj">💍 ${conj[mid] && porId[conj[mid]] ? esc(porId[conj[mid]].nome) : '<span class="sub-txt">sem cônjuge</span>'} <button type="button" class="acao-link" data-conj="${mid}">${conj[mid] ? 'trocar' : 'definir'}</button></div>` : ''}
              </div>`).join('')
@@ -970,7 +973,7 @@
         + passo(3, 'Gerar a escala', gerado ? 'feito' : (liberado && !faltam ? 'atual' : ''), gerado ? 'escala gerada · dá pra ajustar' : 'libera quando todos marcarem');
 
       let html = '';
-      if (semVagas.length) html += `<div class="painel aviso-cfg"><b>⚠ ${semVagas.length} ${semVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} de ${nomeMes} sem ministérios configurados</b>
+      if (semVagas.length && !d.lider) html += `<div class="painel aviso-cfg"><b>⚠ ${semVagas.length} ${semVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} de ${nomeMes} sem ministérios configurados</b>
         <span class="sub-txt">não entram na escala. Configure em Eventos.</span>
         <div class="esc-chips" style="margin-top:8px">${[...new Map(semVagas.map((o) => [o.fixo_id ? 'f' + o.fixo_id : 'e' + o.id, o])).values()].map((o) => `<span class="chip-pessoa">${esc(o.titulo)}${o.fixo_id ? ' (toda semana)' : ' · ' + dataBR(o.data)}</span>`).join('')}</div></div>`;
 
@@ -980,7 +983,7 @@
           <p class="desc">${comVagas.length} ${comVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} com ministérios configurados · ${total} ${total === 1 ? 'pessoa vai' : 'pessoas vão'} marcar os dias.</p>
           ${d.pode_liberar
             ? `<button id="es-liberar" ${comVagas.length ? '' : 'disabled'}>Liberar ${nomeMes} para as escalas</button>`
-            : '<p class="sub-txt">Só o pastor (ou o administrador) libera o mês.</p>'}
+            : '<p class="sub-txt">Quem libera o mês é o pastor. Assim que ele liberar, você acompanha aqui quem já marcou.</p>'}
         </div>`;
       } else {
         html += `<div class="painel">
@@ -1021,6 +1024,19 @@
               }).join('')}</div>`).join('')}
           </div>`;
         }).join('') + '</div></div>';
+      }
+      // trocas pedidas pelos voluntários neste mês
+      const trocas = liberado ? await getJSON('escalas/trocas/' + mes) : [];
+      if (mes !== mesEscalar) return;
+      if (trocas.length) {
+        html += `<div class="painel"><h2>Trocas de ${nomeMes}</h2>
+          <p class="desc">O voluntário pede a troca na área dele; quem faz a mesma função e está livre no dia pode assumir.</p>
+          ${tabela(trocas, [
+            ['Dia', (t) => `<b>${dataBR(t.data)}</b> <span class="sub-txt">${esc(t.titulo)}${t.hora ? ' · ' + String(t.hora).slice(0, 5) : ''}</span>`],
+            ['Ministério', (t) => `<span class="chip-min" style="border-color:${esc(t.cor)};color:${esc(t.cor)}">${esc(t.ministerio)}</span>${t.funcao ? ' <span class="sub-txt">' + esc(t.funcao) + '</span>' : ''}`],
+            ['Pedido', (t) => `${esc(t.solicitante)}${t.motivo ? `<div class="sub-txt">“${esc(t.motivo)}”</div>` : ''}`],
+            ['Situação', (t) => t.status === 'feita' ? `<span class="st st-ok">✓ ${esc(t.substituto || '')} assumiu</span>` : '<span class="st st-aberto">aguardando alguém assumir</span>'],
+          ])}</div>`;
       }
       document.getElementById('es-corpo').innerHTML = html;
 
@@ -1124,6 +1140,7 @@
   // ══════════════════════════════════════════════
   VIEWS['escalas-calendario'] = async () => {
     let mes = hojeMes();
+    const T = acessoTotal();   // líder: só vê e monta a escala; criar/excluir evento é com o pastor
     app.innerHTML = `
     <div class="painel">
       <div class="toolbar toolbar-mes">
@@ -1133,7 +1150,8 @@
         <span id="c-status" class="cal-status"></span>
         <button class="pequeno" id="c-hoje" style="margin-left:auto">Hoje</button>
       </div>
-      <p class="desc cal-dica">Clique no <b>+</b> de um dia para criar um evento ali. Clique no evento para ver, configurar ou excluir só aquele dia.</p>
+      <p class="desc cal-dica">${T ? 'Clique no <b>+</b> de um dia para criar um evento ali. Clique no evento para ver, configurar ou excluir só aquele dia.'
+        : 'Clique no evento para ver quem está escalado e montar a escala dos seus ministérios.'}</p>
       <div id="cal"></div>
     </div>`;
     document.getElementById('c-ant').addEventListener('click', () => { mes = proxMes(mes, -1); render(); });
@@ -1169,7 +1187,7 @@
           Object.entries(porMin).forEach(([nome, o]) => chips.push({ i: e._i, nome, cor: o.cor, n: o.n }));
         });
         celulas += `<div class="cal-cell${hoje}${temEv}"${borda}>
-          <button class="cal-novo" data-novo="${iso}" title="Criar evento neste dia">+</button>
+          ${T ? `<button class="cal-novo" data-novo="${iso}" title="Criar evento neste dia">+</button>` : ''}
           <div class="cal-tags">${evs.map((e) => `<button class="cal-tag" data-ev="${e._i}" title="${esc(e.titulo)}${e.hora ? ' · ' + e.hora : ''}" style="background:${tipoInfo(e.tipo).cor}">${tipoInfo(e.tipo).nome}</button>`).join('')}</div>
           <span class="cal-dia">${dia}</span>
           ${chips.length
@@ -1237,15 +1255,15 @@
           : '<p class="vazio">Ninguém escalado ainda.</p>'}
         <div class="linha ver-acoes" style="margin-top:14px">
           <button id="ver-montar">Montar escala</button>
-          <button id="ver-config" class="ghost">Configurar ministérios</button>
+          ${T ? `<button id="ver-config" class="ghost">Configurar ministérios</button>
           <span style="flex:1"></span>
-          <button id="ver-excluir" class="acao-link acao-del">${e.fixo_id ? '✕ Excluir só este dia' : '✕ Excluir evento'}</button>
+          <button id="ver-excluir" class="acao-link acao-del">${e.fixo_id ? '✕ Excluir só este dia' : '✕ Excluir evento'}</button>` : ''}
         </div>`;
       const { fechar } = abrirModal(esc(e.titulo), corpo);
-      document.getElementById('ver-config').addEventListener('click', () => {
+      if (T) document.getElementById('ver-config').addEventListener('click', () => {
         fechar(); abrirConfig(e.fixo_id ? { fixo: e.fixo_id, voltar: 'escalas-calendario' } : { evento: e.id, voltar: 'escalas-calendario' });
       });
-      document.getElementById('ver-excluir').addEventListener('click', async () => {
+      if (T) document.getElementById('ver-excluir').addEventListener('click', async () => {
         const quando = dataBR(e.data);
         if (e.fixo_id) {
           if (!confirm(`Excluir "${e.titulo}" só no dia ${quando}?\n\nAs outras semanas continuam. Se já tinha escala nesse dia, ela é apagada.`)) return;

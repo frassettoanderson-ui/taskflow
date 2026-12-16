@@ -343,3 +343,24 @@ CREATE TABLE IF NOT EXISTS disponibilidade_respostas (
   PRIMARY KEY (membro_id, mes)
 );
 ALTER TABLE escalas ADD COLUMN IF NOT EXISTS auto BOOLEAN DEFAULT FALSE;
+
+-- ═══ Níveis de acesso (v5) ═══
+-- papéis: admin/pastor = tudo · financeiro = só financeiro · lider = ministérios dele · membro = Minha área
+UPDATE usuarios SET papel='financeiro' WHERE papel IN ('contador','tesoureiro');
+-- líder/membro entram pelo telefone do cadastro de membro (e-mail fica opcional)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS membro_id INT REFERENCES membros(id) ON DELETE SET NULL;
+ALTER TABLE usuarios ALTER COLUMN email DROP NOT NULL;
+-- pedido de troca: o membro pede, um colega da mesma função assume
+CREATE TABLE IF NOT EXISTS escala_trocas (
+  id            SERIAL PRIMARY KEY,
+  igreja_id     INT NOT NULL REFERENCES igrejas(id),
+  escala_id     INT REFERENCES escalas(id) ON DELETE CASCADE,
+  solicitante_id INT NOT NULL REFERENCES membros(id) ON DELETE CASCADE,
+  substituto_id INT REFERENCES membros(id) ON DELETE SET NULL,
+  evento_id     INT REFERENCES eventos(id) ON DELETE CASCADE,
+  funcao_id     INT REFERENCES funcoes(id) ON DELETE CASCADE,
+  motivo        VARCHAR(200) DEFAULT '',
+  status        VARCHAR(20) NOT NULL DEFAULT 'aberta', -- aberta | feita | cancelada
+  criado_em     TIMESTAMP DEFAULT NOW(),
+  feito_em      TIMESTAMP
+);

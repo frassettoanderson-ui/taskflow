@@ -1,0 +1,123 @@
+// Minha área — o que todo voluntário vê (inclusive líderes e o pastor, se estiverem ligados a um membro):
+// próximas escalas, marcar os dias do mês liberado, pedir troca e assumir a troca de um colega.
+const express = require('express');
+const crypto = require('crypto');
+const db = require('../db');
+const router = express.Router();
+
+// precisa estar ligado a um cadastro de membro
+router.use((req, res, next) => {
+  if (!req.session.usuario.membro_id) return res.status(400).json({ erro: 'Seu acesso não está ligado a um cadastro de membro. Fale com o pastor.' });
+  next();
+});
+const eu = (req) => req.session.usuario.membro_id;
+const ig = (req) => req.session.usuario.igreja_id;
+
+// Pedidos de troca abertos que EU posso assumir: mesma função e ministério, livre no dia;
+// se a função é de casal, o casal todo troca (preciso ter cônjuge, livre também).
+const SQL_PARA_MIM = `
+  SELECT t.id, t.motivo, to_char(e.data,'YYYY-MM-DD') AS data, e.hora, e.titulo,
+         mi.nome AS ministerio, mi.cor, f.nome AS funcao, COALESCE(f.casal,FALSE) AS casal, sol.nome AS solicitante
+    FROM escala_trocas t
+    JOIN escalas s ON s.id = t.escala_id
+    JOIN eventos e ON e.id = s.evento_id
+    JOIN ministerios mi ON mi.id = s.ministerio_id
+    LEFT JOIN funcoes f ON f.id = s.funcao_id
+    JOIN membros sol ON sol.id = t.solicitante_id
+    JOIN membros me ON me.id = $2
+   WHERE t.igreja_id = $1 AND t.status = 'aberta' AND e.data >= CURRENT_DATE
+     AND t.solicitante_id <> $2 AND COALESCE(sol.conjuge_id,0) <> $2
+     AND EXISTS (SELECT 1 FROM ministerio_membros mm WHERE mm.membro_id=$2 AND mm.ministerio_id=s.ministerio_id)
+     AND (s.funcao_id IS NULL OR EXISTS (SELECT 1 FROM membro_funcoes mf WHERE mf.membro_id=$2 AND mf.funcao_id=s.funcao_id))
+     AND NOT EXISTS (SELECT 1 FROM escalas s2 JOIN eventos e2 ON e2.id=s2.evento_id WHERE s2.membro_id=$2 AND e2.data=e.data)
+     AND (NOT COALESCE(f.casal,FALSE) OR (me.conjuge_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM escalas s3 JOIN eventos e3 ON e3.id=s3.evento_id WHERE s3.membro_id=me.conjuge_id AND e3.data=e.data)))`;
+
+router.get('/', async (req, res) => {
+  const igId = ig(req), mid = eu(req);
+  const m = await db.query(
+    `SELECT me.id, me.nome, me.telefone, to_char(me.data_nascimento,'YYYY-MM-DD') AS nasc, me.endereco, me.escala_token,
+            c.nome AS conjuge
+       FROM membros me LEFT JOIN membros c ON c.id=me.conjuge_id WHERE me.id=$1 AND me.igreja_id=$2`, [mid, igId]);
+  if (!m.rows.length) return res.status(404).json({ erro: 'Cadastro não encontrado' });
+  const membro = m.rows[0];
+  if (!membro.escala_token) {
+    membro.escala_token = crypto.randomBytes(16).toString('hex');
+    await db.query('UPDATE membros SET escala_token=$1 WHERE id=$2', [membro.escala_token, mid]);
+  }
+  const escalas = (await db.query(
+    `SELECT s.id, to_char(e.data,'YYYY-MM-DD') AS data, e.hora, e.titulo, mi.nome AS ministerio, mi.cor,
+            f.nome AS funcao, COALESCE(f.casal,FALSE) AS casal,
+            (SELECT string_agg(m2.nome, ', ' ORDER BY m2.nome) FROM escalas s2 JOIN membros m2 ON m2.id=s2.membro_id
+              WHERE s2.evento_id=s.evento_id AND s2.ministerio_id=s.ministerio_id AND s2.membro_id<>s.membro_id) AS equipe,
+            (SELECT json_build_object('id', t.id, 'status', t.status) FROM escala_trocas t
+              WHERE t.escala_id=s.id AND t.status='aberta' LIMIT 1) AS troca
+       FROM escalas s JOIN eventos e ON e.id=s.evento_id JOIN ministerios mi ON mi.id=s.ministerio_id
+       LEFT JOIN funcoes f ON f.id=s.funcao_id
+      WHERE s.membro_id=$1 AND s.igreja_id=$2 AND e.data >= CURRENT_DATE
+      ORDER BY e.data, e.hora`, [mid, igId])).rows;
+  const meses = (await db.query(
+    `SELECT em.mes, (r.membro_id IS NOT NULL) AS respondeu
+       FROM escala_meses em LEFT JOIN disponibilidade_respostas r ON r.mes=em.mes AND r.membro_id=$2
+      WHERE em.igreja_id=$1 AND em.status='aberto' AND em.mes >= to_char(CURRENT_DATE,'YYYY-MM') ORDER BY em.mes`, [igId, mid])).rows;
+  const ministerios = (await db.query(
+    `SELECT mi.nome, mi.cor, mm.lider FROM ministerio_membros mm JOIN ministerios mi ON mi.id=mm.ministerio_id
+      WHERE mm.membro_id=$1 ORDER BY mi.nome`, [mid])).rows;
+  const paraMim = (await db.query(SQL_PARA_MIM + ' ORDER BY e.data', [igId, mid])).rows;
+  res.json({ membro, escalas, meses, ministerios, trocas_para_mim: paraMim });
+});
+
+// Pedir troca de uma escala minha
+router.post('/trocas', async (req, res) => {
+  const igId = ig(req), mid = eu(req);
+  const motivo = String(req.body.motivo || '').trim().slice(0, 200);
+  const s = await db.query(
+    `SELECT s.id, s.evento_id, s.funcao_id, e.data >= CURRENT_DATE AS futura
+       FROM escalas s JOIN eventos e ON e.id=s.evento_id WHERE s.id=$1 AND s.membro_id=$2 AND s.igreja_id=$3`,
+    [req.body.escala_id, mid, igId]);
+  if (!s.rows.length) return res.status(404).json({ erro: 'Escala não encontrada' });
+  if (!s.rows[0].futura) return res.status(400).json({ erro: 'Esta data já passou.' });
+  const ja = await db.query(`SELECT 1 FROM escala_trocas WHERE escala_id=$1 AND status='aberta'`, [s.rows[0].id]);
+  if (ja.rows.length) return res.status(409).json({ erro: 'Você já pediu troca para esta data.' });
+  await db.query(
+    `INSERT INTO escala_trocas (igreja_id, escala_id, solicitante_id, evento_id, funcao_id, motivo) VALUES ($1,$2,$3,$4,$5,$6)`,
+    [igId, s.rows[0].id, mid, s.rows[0].evento_id, s.rows[0].funcao_id, motivo]);
+  res.status(201).json({ ok: true });
+});
+
+// Desistir do pedido
+router.delete('/trocas/:id', async (req, res) => {
+  await db.query(`UPDATE escala_trocas SET status='cancelada' WHERE id=$1 AND solicitante_id=$2 AND status='aberta'`, [req.params.id, eu(req)]);
+  res.json({ ok: true });
+});
+
+// Assumir a troca de um colega: a escala passa pra mim (e pro meu cônjuge, se for função de casal)
+router.post('/trocas/:id/assumir', async (req, res) => {
+  const igId = ig(req), mid = eu(req);
+  const ok = await db.query(SQL_PARA_MIM + ' AND t.id=$3', [igId, mid, req.params.id]);
+  if (!ok.rows.length) return res.status(400).json({ erro: 'Esta troca não está mais disponível para você.' });
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const t = (await client.query(
+      `SELECT t.*, s.evento_id AS ev, s.funcao_id AS fn, s.ministerio_id AS mn, sol.conjuge_id AS sol_conj, me.conjuge_id AS meu_conj
+         FROM escala_trocas t JOIN escalas s ON s.id=t.escala_id JOIN membros sol ON sol.id=t.solicitante_id
+         JOIN membros me ON me.id=$2 WHERE t.id=$1 AND t.status='aberta' FOR UPDATE OF t`, [req.params.id, mid])).rows[0];
+    if (!t) { await client.query('ROLLBACK'); return res.status(409).json({ erro: 'Alguém assumiu antes de você.' }); }
+    await client.query('UPDATE escalas SET membro_id=$1, auto=FALSE WHERE id=$2', [mid, t.escala_id]);
+    if (ok.rows[0].casal && t.sol_conj && t.meu_conj) {
+      await client.query(
+        'UPDATE escalas SET membro_id=$1, auto=FALSE WHERE evento_id=$2 AND ministerio_id=$3 AND membro_id=$4',
+        [t.meu_conj, t.ev, t.mn, t.sol_conj]);
+    }
+    await client.query(`UPDATE escala_trocas SET status='feita', substituto_id=$1, feito_em=NOW() WHERE id=$2`, [mid, t.id]);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505') return res.status(409).json({ erro: 'Você já está escalado neste culto.' });
+    console.error(e); res.status(500).json({ erro: 'Erro ao assumir a troca' });
+  } finally { client.release(); }
+});
+
+module.exports = router;
