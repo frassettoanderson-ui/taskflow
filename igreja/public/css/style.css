@@ -622,3 +622,22 @@ tbody tr:last-child td { border-bottom: none; }
 .fn-item-nome { flex:1; }
 .fn-item-qtd { display:flex; align-items:center; gap:5px; font-size:.82rem; color:#6b6459; }
 .fn-item-qtd input { width:58px; }
+
+/* ── Escalas: linha clicável + tela de configuração do culto/evento ── */
+tr.linha-clicavel { cursor: pointer; }
+tr.linha-clicavel:hover td:first-child { color: var(--accent-2); }
+.cfg-voltar { margin: 0 0 12px -8px; }
+.cfg-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.cfg-topo h2 { margin: 0; }
+.cfg-total { margin-left: auto; font-size: 13px; color: var(--muted); }
+.cfg-min { border-left: 3px solid var(--cor, var(--border)); }
+.cfg-min-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cfg-passo { display: inline-flex; align-items: center; border: 1px solid var(--border-2); border-radius: 8px; overflow: hidden; }
+.cfg-passo button { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 0; background: var(--surface-2); color: var(--text); font-size: 17px; box-shadow: none; }
+.cfg-passo button:hover { background: var(--surface-3); transform: none; }
+.cfg-passo .vaga-q { width: 52px; border: 0; border-radius: 0; text-align: center; -moz-appearance: textfield; }
+.cfg-passo .vaga-q::-webkit-inner-spin-button, .cfg-passo .vaga-q::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.cfg-unid { width: 52px; }
+.cfg-rodape { display: flex; align-items: center; gap: 14px; margin: 4px 0 30px; }
+.cfg-ok { color: #4ade80; }
+@media (max-width: 600px) { .cfg-unid { display: none; } }
