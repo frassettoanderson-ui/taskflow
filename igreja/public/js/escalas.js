@@ -546,6 +546,58 @@
   }
   function abrirConfig(alvo) { configAlvo = alvo; navegar('escalas-config'); }
 
+  // Criar ministério rápido (nome, cor e funções com quantidade padrão) sem sair da tela
+  function criarMinisterio(nomeInicial, aoCriar) {
+    const linhaFn = () => `<div class="cm-fn">
+        <input type="text" class="cm-fn-nome" placeholder="Função (ex.: Vocal, Recepção…)">
+        <label class="cm-fn-q">Qtd <input type="number" min="0" value="1" class="cm-fn-qtd"></label>
+        <label class="check-linha cm-fn-casal"><input type="checkbox" class="cm-fn-c"> casal</label>
+        <button type="button" class="mb2-rem cm-fn-x" title="Tirar">✕</button></div>`;
+    const { fechar } = abrirModal('Novo ministério', `
+      <form id="cm-form" class="form-grid">
+        <div class="linha">
+          <label class="cresce">Nome *<input type="text" id="cm-nome" value="${esc(nomeInicial || '')}" required placeholder="Louvor, Recepção, Mídia…"></label>
+          <label>Cor<input type="color" id="cm-cor" value="#c9a24a"></label>
+        </div>
+        <div>
+          <b>Funções</b> <span class="sub-txt">o que as pessoas fazem nesse ministério e quantas costumam servir por culto</span>
+          <div id="cm-fns" style="margin-top:8px">${linhaFn()}</div>
+          <button type="button" class="acao-link" id="cm-mais-fn" style="margin-left:-8px">＋ adicionar função</button>
+        </div>
+        <label class="check-linha"><input type="checkbox" id="cm-bandas"> Trabalha por bandas (ex.: Louvor)</label>
+        <div class="linha"><button type="submit" id="cm-ok">Criar ministério</button></div>
+        <p id="cm-msg" class="erro"></p>
+      </form>`);
+    const box = document.getElementById('cm-fns');
+    const ligarX = () => box.querySelectorAll('.cm-fn-x').forEach((b) => (b.onclick = () => { if (box.children.length > 1) b.closest('.cm-fn').remove(); else b.closest('.cm-fn').querySelector('.cm-fn-nome').value = ''; }));
+    ligarX();
+    document.getElementById('cm-mais-fn').addEventListener('click', () => {
+      box.insertAdjacentHTML('beforeend', linhaFn()); ligarX();
+      box.lastElementChild.querySelector('.cm-fn-nome').focus();
+    });
+    setTimeout(() => (nomeInicial ? box.querySelector('.cm-fn-nome') : document.getElementById('cm-nome')).focus(), 30);
+    document.getElementById('cm-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = document.getElementById('cm-msg'); const bt = document.getElementById('cm-ok');
+      const nome = document.getElementById('cm-nome').value.trim();
+      const fns = [...box.querySelectorAll('.cm-fn')].map((l) => ({
+        nome: l.querySelector('.cm-fn-nome').value.trim(),
+        qtd_padrao: Math.max(0, Number(l.querySelector('.cm-fn-qtd').value) || 0),
+        casal: l.querySelector('.cm-fn-c').checked,
+      })).filter((x) => x.nome);
+      if (!nome) { msg.textContent = 'Informe o nome do ministério.'; return; }
+      if (!fns.length) { msg.textContent = 'Adicione ao menos uma função.'; return; }
+      bt.disabled = true; msg.textContent = '';
+      const r = await api('escalas/ministerios', { method: 'POST', body: JSON.stringify({
+        nome, cor: document.getElementById('cm-cor').value, usa_bandas: document.getElementById('cm-bandas').checked }) });
+      const m = await r.json().catch(() => ({}));
+      if (!r.ok) { bt.disabled = false; msg.textContent = m.erro || 'Não foi possível criar.'; return; }
+      for (const fn of fns) await api('escalas/ministerios/' + m.id + '/funcoes', { method: 'POST', body: JSON.stringify(fn) });
+      const det = await getJSON('escalas/ministerios/' + m.id);
+      fechar(); aoCriar(det);
+    });
+  }
+
   // ══════════════════════════════════════════════
   //  CONFIGURAR um culto fixo ou evento (tela própria)
   //  dados + ministérios que atuam + quantas pessoas por função
@@ -596,10 +648,8 @@
 
     <div class="painel">
       <div class="cfg-topo"><h2>Ministérios que vão atuar</h2><span class="cfg-total" id="cfg-total"></span></div>
-      ${dets.length ? `
-        <div class="mb2-busca"><input type="text" id="cfg-busca" placeholder="Buscar ministério para adicionar…" autocomplete="off"><div id="cfg-result" class="mb2-result" hidden></div></div>
-        <div id="cfg-mins"></div>`
-      : '<p class="vazio">Nenhum ministério com funções ainda. Crie em <b>Ministérios › Funções</b>.</p>'}
+      <div class="mb2-busca"><input type="text" id="cfg-busca" placeholder="Buscar ministério para adicionar…" autocomplete="off"><div id="cfg-result" class="mb2-result" hidden></div></div>
+      <div id="cfg-mins"></div>
     </div>
 
     <div class="cfg-rodape">
@@ -655,9 +705,22 @@
       const achados = dets.filter((d) => !sel.includes(d.id) && (!f || d.nome.toLowerCase().includes(f)));
       if (document.activeElement !== inp && !f) { res.hidden = true; return; }
       res.hidden = false;
-      res.innerHTML = achados.length
+      const nomeDigitado = inp.value.trim();
+      const jaExiste = dets.some((d) => d.nome.toLowerCase() === f);
+      res.innerHTML = (achados.length
         ? achados.map((d) => `<button type="button" class="mb2-add" data-add="${d.id}"><span><span class="min-dot" style="background:${esc(d.cor)}"></span> ${esc(d.nome)}</span><span class="mb2-plus">+ adicionar</span></button>`).join('')
-        : '<div class="mb2-vazio">' + (sel.length === dets.length ? 'Todos os ministérios já foram adicionados.' : 'Nenhum ministério encontrado.') + '</div>';
+        : (dets.length ? '<div class="mb2-vazio">' + (sel.length === dets.length && !f ? 'Todos os ministérios já foram adicionados.' : 'Nenhum ministério encontrado.') + '</div>' : ''))
+        + (jaExiste ? '' : `<button type="button" class="mb2-add cfg-criar" data-criar="1"><span>＋ Criar ministério${nomeDigitado ? ` <b>“${esc(nomeDigitado)}”</b>` : ''}</span><span class="mb2-plus">novo</span></button>`);
+      const btCriar = res.querySelector('[data-criar]');
+      if (btCriar) btCriar.addEventListener('mousedown', (e) => {
+        e.preventDefault(); inp.blur();
+        criarMinisterio(nomeDigitado, (novo) => {
+          dets.push(novo); porId[novo.id] = novo;
+          novo.funcoes.forEach((fn) => { qtd[fn.id] = fn.qtd_padrao == null ? 1 : fn.qtd_padrao; });
+          sel.push(novo.id); inp.value = ''; res.hidden = true; res.innerHTML = ''; pintar();
+          const m = document.getElementById('cfg-msg'); m.className = 'sub-txt'; m.textContent = `Ministério “${novo.nome}” criado. Ajuste as quantidades e salve.`;
+        });
+      });
       res.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('mousedown', (e) => {
         e.preventDefault();
         const id = Number(b.dataset.add);

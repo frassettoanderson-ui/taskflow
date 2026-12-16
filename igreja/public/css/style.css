@@ -641,3 +641,12 @@ tr.linha-clicavel:hover td:first-child { color: var(--accent-2); }
 .cfg-rodape { display: flex; align-items: center; gap: 14px; margin: 4px 0 30px; }
 .cfg-ok { color: #4ade80; }
 @media (max-width: 600px) { .cfg-unid { display: none; } }
+
+.cfg-criar { border-top: 1px solid var(--border); }
+.cfg-criar .mb2-plus { color: var(--accent-2); }
+.cm-fn { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.cm-fn-nome { flex: 1; min-width: 0; }
+.cm-fn label { flex-direction: row; margin: 0; }
+.cm-fn-q { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.cm-fn-qtd { width: 60px; }
+.cm-fn-casal { margin: 0; white-space: nowrap; font-size: 13px; }
