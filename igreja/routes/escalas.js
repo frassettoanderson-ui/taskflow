@@ -401,6 +401,31 @@ router.put('/cultos-fixos/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Duplica um culto fixo: mesmo dia/horário e as mesmas vagas (escalas NÃO são copiadas)
+router.post('/cultos-fixos/:id/duplicar', async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `INSERT INTO cultos_fixos (igreja_id, titulo, dia_semana, hora)
+       SELECT igreja_id, LEFT(titulo || ' (cópia)', 120), dia_semana, hora FROM cultos_fixos
+        WHERE id=$1 AND igreja_id=$2 RETURNING *`,
+      [req.params.id, ig(req)]
+    );
+    if (!rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ erro: 'Culto fixo não encontrado' }); }
+    await client.query(
+      `INSERT INTO evento_necessidades (igreja_id, culto_fixo_id, funcao_id, quantidade)
+       SELECT igreja_id, $1, funcao_id, quantidade FROM evento_necessidades WHERE culto_fixo_id=$2 AND igreja_id=$3`,
+      [rows[0].id, req.params.id, ig(req)]
+    );
+    await client.query('COMMIT');
+    res.status(201).json({ ok: true, culto: rows[0] });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error(e); res.status(500).json({ erro: 'Erro ao duplicar o culto fixo' });
+  } finally { client.release(); }
+});
+
 router.delete('/cultos-fixos/:id', async (req, res) => {
   await db.query('DELETE FROM cultos_fixos WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   res.json({ ok: true });

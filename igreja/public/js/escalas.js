@@ -496,10 +496,21 @@
         ['Horário', (f) => f.hora || '—'],
         ['', (f) => `<button class="acao-link" data-vagasfixo="${f.id}">Vagas</button>
                      <button class="acao-link" data-edfixo="${f.id}">✎ Editar</button>
+                     <button class="acao-link" data-dupfixo="${f.id}">⧉ Duplicar</button>
                      <button class="acao-link acao-del" data-delfixo="${f.id}">✕ Excluir</button>`],
       ], 'Nenhum culto fixo. Crie um acima escolhendo o tipo "Culto fixo".');
       document.querySelectorAll('[data-vagasfixo]').forEach((b) => b.addEventListener('click', () => definirVagas({ culto_fixo_id: b.dataset.vagasfixo })));
       document.querySelectorAll('[data-edfixo]').forEach((b) => b.addEventListener('click', () => editarFixo(b.dataset.edfixo, fixos, listar)));
+      document.querySelectorAll('[data-dupfixo]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        const r = await api('escalas/cultos-fixos/' + b.dataset.dupfixo + '/duplicar', { method: 'POST' });
+        const d = await r.json().catch(() => ({}));
+        b.disabled = false;
+        if (!r.ok) { alert(d.erro || 'Não foi possível duplicar.'); return; }
+        await listar();
+        // já abre a cópia para ajustar nome, dia ou horário
+        editarFixo(d.culto.id, [d.culto], listar);
+      }));
       document.querySelectorAll('[data-delfixo]').forEach((b) => b.addEventListener('click', async () => {
         if (!confirm('Excluir este culto fixo? As escalas já montadas nele também serão removidas.')) return;
         await api('escalas/cultos-fixos/' + b.dataset.delfixo, { method: 'DELETE' }); listar();
