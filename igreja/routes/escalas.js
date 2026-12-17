@@ -25,6 +25,16 @@ async function podeMembro(req, membroId) {
   const r = await db.query('SELECT 1 FROM ministerio_membros WHERE membro_id=$1 AND ministerio_id = ANY($2) LIMIT 1', [membroId, req.escopo]);
   return r.rows.length > 0;
 }
+// bloqueio de escala (ex.: disciplina): { membro_id: [de, ate] } dos bloqueios que pegam o intervalo
+async function bloqueiosNoPeriodo(igId, ini, fim) {
+  const out = {};
+  (await db.query(
+    `SELECT id, to_char(bloq_de,'YYYY-MM-DD') AS de, to_char(bloq_ate,'YYYY-MM-DD') AS ate FROM membros
+      WHERE igreja_id=$1 AND bloq_ate IS NOT NULL AND bloq_ate >= $2 AND bloq_de <= $3`, [igId, ini, fim]
+  )).rows.forEach((r) => (out[r.id] = [r.de, r.ate]));
+  return out;
+}
+const bloqueadoEm = (bloq, mid, data) => !!bloq[mid] && data >= bloq[mid][0] && data <= bloq[mid][1];
 const minDaFuncao = async (id, igId) => ((await db.query('SELECT ministerio_id FROM funcoes WHERE id=$1 AND igreja_id=$2', [id, igId])).rows[0] || {}).ministerio_id;
 const minDaBanda = async (id, igId) => ((await db.query('SELECT ministerio_id FROM bandas WHERE id=$1 AND igreja_id=$2', [id, igId])).rows[0] || {}).ministerio_id;
 
@@ -613,6 +623,11 @@ router.post('/escala', async (req, res) => {
     } catch (e) { if (e.code === '23505') return null; throw e; }
   };
 
+  const bq = (await db.query(
+    `SELECT to_char(me.bloq_ate,'DD/MM') AS ate FROM membros me, eventos e
+      WHERE me.id=$1 AND e.id=$2 AND me.bloq_ate IS NOT NULL AND e.data BETWEEN me.bloq_de AND me.bloq_ate`, [membro_id, evento_id])).rows[0];
+  if (bq) return res.status(400).json({ erro: `Esta pessoa está bloqueada para escalas até ${bq.ate}.` });
+
   try {
     const id = await inserir(membro_id);
     if (id === null) return res.status(409).json({ erro: 'Esta pessoa já está escalada neste ministério.' });
@@ -795,6 +810,7 @@ router.post('/eventos/:id/gerar', async (req, res) => {
     `SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2 AND (hora='' OR hora=$3)`, [igId, data, horaEv]
   )).rows.map((r) => r.membro_id));
 
+  const bloqEv = await bloqueiosNoPeriodo(igId, data, data);
   // carga histórica (quantas vezes cada membro já foi escalado) p/ distribuir uniforme
   const carga = {};
   (await db.query('SELECT membro_id, COUNT(*)::int AS n FROM escalas WHERE igreja_id=$1 GROUP BY membro_id', [igId]))
@@ -832,7 +848,8 @@ router.post('/eventos/:id/gerar', async (req, res) => {
 
     // candidatos: disponíveis, não ocupados no dia; casal precisa ter cônjuge
     let cand = aptosPorFunc[n.funcao_id].filter((c) =>
-      disp.has(c.id) && !ocupadoDia.has(c.id) && (!n.casal || c.conjuge_id));
+      disp.has(c.id) && !ocupadoDia.has(c.id) && !bloqueadoEm(bloqEv, c.id, data)
+      && (!n.casal || (c.conjuge_id && !bloqueadoEm(bloqEv, c.conjuge_id, data))));
     // menos carregados primeiro; desempate aleatório leve
     cand.sort((a, b) => (carga[a.id] || 0) - (carga[b.id] || 0) || (a.id % 7) - (b.id % 7));
 
@@ -894,14 +911,21 @@ async function dadosDoMes(igId, mes, escopo) {
   // cada item: 'AAAA-MM-DD' (o dia todo) ou 'AAAA-MM-DD HH:MM' (só aquele culto)
   (await db.query(`SELECT membro_id, to_char(data,'YYYY-MM-DD') AS data, hora FROM disponibilidades WHERE igreja_id=$1 AND data BETWEEN $2 AND $3`, [igId, ini, fim]))
     .rows.forEach((r) => (dias[r.membro_id] = dias[r.membro_id] || []).push(r.hora ? r.data + ' ' + r.hora : r.data));
-  return { st, occs, pessoas, resp, dias, ini, fim };
+  const bloq = await bloqueiosNoPeriodo(igId, ini, fim);
+  // bloqueado o mês inteiro: não precisa escolher datas (não trava a geração)
+  const bloqMes = (mid) => !!bloq[mid] && bloq[mid][0] <= ini && bloq[mid][1] >= fim;
+  return { st, occs, pessoas, resp, dias, ini, fim, bloq, bloqMes };
 }
 
 router.get('/meses/:mes', async (req, res) => {
   await abrirMesAuto(ig(req));
   const igId = ig(req), mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
-  const { st, occs, pessoas, resp, dias } = await dadosDoMes(igId, mes, req.escopo);
+  const { st, occs, pessoas, resp, dias, bloqMes } = await dadosDoMes(igId, mes, req.escopo);
+  const motivos = {};
+  if (pessoas.length) (await db.query(
+    `SELECT id, to_char(bloq_de,'YYYY-MM-DD') AS de, to_char(bloq_ate,'YYYY-MM-DD') AS ate, bloq_motivo AS motivo, bloq_por AS por
+       FROM membros WHERE id = ANY($1) AND bloq_ate >= CURRENT_DATE`, [pessoas.map((p) => p.id)])).rows.forEach((r) => (motivos[r.id] = r));
   // escala atual das ocorrências já criadas
   const ids = occs.filter((o) => o.id).map((o) => o.id);
   const esc = ids.length ? (await db.query(
@@ -934,6 +958,7 @@ router.get('/meses/:mes', async (req, res) => {
       id: p.id, nome: p.nome, telefone: p.telefone, ministerios: p.ministerios, cadastro_pendente: p.cadastro_pendente,
       respondeu: !!resp[p.id], pelo_lider: !!(resp[p.id] && resp[p.id].pelo_lider),
       dias: new Set((dias[p.id] || []).map((d) => d.slice(0, 10))).size, datas: (dias[p.id] || []).sort(), escalas: qtdNoMes[p.id] || 0,
+      bloqueio: motivos[p.id] || null, bloqueado_mes: bloqMes(p.id),
     })),
   });
 });
@@ -946,6 +971,37 @@ router.post('/meses/:mes/liberar', soPastor, async (req, res) => {
     `INSERT INTO escala_meses (igreja_id, mes, status, liberado_por) VALUES ($1,$2,'aberto',$3) ON CONFLICT (igreja_id, mes) DO NOTHING`,
     [u.igreja_id, mes, u.nome || '']
   );
+  res.json({ ok: true });
+});
+
+// Bloquear a pessoa das escalas por um período (ex.: disciplina). Tira das escalas já feitas nesse período.
+router.put('/membros/:id/bloqueio', async (req, res) => {
+  const igId = ig(req), mid = Number(req.params.id);
+  const m = await db.query('SELECT conjuge_id FROM membros WHERE id=$1 AND igreja_id=$2', [mid, igId]);
+  if (!m.rows.length) return res.status(404).json({ erro: 'Membro não encontrado' });
+  if (!(await podeMembro(req, mid))) return negar(res);
+  const ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  const { de, ate } = req.body;
+  if (!ok(de) || !ok(ate) || ate < de) return res.status(400).json({ erro: 'Informe o período (de / até).' });
+  const motivo = String(req.body.motivo || '').trim().slice(0, 200);
+  await db.query('UPDATE membros SET bloq_de=$1, bloq_ate=$2, bloq_motivo=$3, bloq_por=$4 WHERE id=$5',
+    [de, ate, motivo, req.session.usuario.nome || '', mid]);
+  // sai das escalas desse período (de hoje em diante); em função de casal, o cônjuge sai junto
+  const periodo = 'e.data BETWEEN GREATEST($3::date, CURRENT_DATE) AND $4::date';
+  if (m.rows[0].conjuge_id) await db.query(
+    `DELETE FROM escalas s2 USING escalas s, eventos e, funcoes f
+      WHERE s.igreja_id=$1 AND s.membro_id=$2 AND s.evento_id=e.id AND ${periodo}
+        AND f.id=s.funcao_id AND f.casal AND s2.evento_id=s.evento_id AND s2.funcao_id=s.funcao_id AND s2.membro_id=$5`,
+    [igId, mid, de, ate, m.rows[0].conjuge_id]);
+  const saiu = await db.query(
+    `DELETE FROM escalas s USING eventos e WHERE s.evento_id=e.id AND s.igreja_id=$1 AND s.membro_id=$2 AND ${periodo}`,
+    [igId, mid, de, ate]);
+  res.json({ ok: true, tirado_de: saiu.rowCount });
+});
+router.delete('/membros/:id/bloqueio', async (req, res) => {
+  const igId = ig(req), mid = Number(req.params.id);
+  if (!(await podeMembro(req, mid))) return negar(res);
+  await db.query('UPDATE membros SET bloq_de=NULL, bloq_ate=NULL, bloq_motivo=NULL, bloq_por=NULL WHERE id=$1 AND igreja_id=$2', [mid, igId]);
   res.json({ ok: true });
 });
 
@@ -970,16 +1026,17 @@ router.post('/meses/:mes/gerar', async (req, res) => {
   const igId = ig(req), mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
   const sc = req.escopo;
-  const { st, occs: todas, pessoas, resp, dias } = await dadosDoMes(igId, mes, sc);
+  const { st, occs: todas, pessoas, resp, dias, bloq, bloqMes } = await dadosDoMes(igId, mes, sc);
   if (!st) return res.status(400).json({ erro: 'O mês ainda não foi liberado pelo pastor.' });
   const occs = todas.filter((o) => o.nec.length);
   if (!occs.length) return res.status(400).json({ erro: sc ? 'Nenhum culto/evento deste mês usa os seus ministérios.' : 'Nenhum culto/evento deste mês tem ministérios configurados.' });
-  const pend = pessoas.filter((p) => !resp[p.id]);
+  const pend = pessoas.filter((p) => !resp[p.id] && !bloqMes(p.id));
   if (pend.length) return res.status(400).json({ erro: `Ainda falta ${pend.length} pessoa(s) marcar os dias.`, pendentes: pend.map((p) => p.nome) });
 
   const pessoaIds = new Set(pessoas.map((p) => p.id));
   const disp = {}; Object.entries(dias).forEach(([mid, ds]) => (disp[mid] = new Set(ds)));
-  const podeDia = (mid, data, hora) => !!disp[mid] && (disp[mid].has(data) || (!!hora && disp[mid].has(data + ' ' + hora)));
+  const podeDia = (mid, data, hora) => !bloqueadoEm(bloq, mid, data)
+    && !!disp[mid] && (disp[mid].has(data) || (!!hora && disp[mid].has(data + ' ' + hora)));
 
   // quem faz cada função (membro do ministério + tem a função)
   const aptos = {};
@@ -1043,6 +1100,7 @@ router.post('/meses/:mes/gerar', async (req, res) => {
         if (!v.n.casal) return true;
         const c = p.conjuge_id;
         if (!c || ocupado.has(c + '|' + d)) return false;
+        if (bloqueadoEm(bloq, c, d)) return false;
         return podeDia(c, d, v.o.hora) || !pessoaIds.has(c);   // cônjuge que não foi consultado acompanha
       });
     };

@@ -373,3 +373,9 @@ DO $$ BEGIN
     ALTER TABLE disponibilidades ADD PRIMARY KEY (membro_id, data, hora);
   END IF;
 END $$;
+
+-- bloqueio de escala por um período (17/12/2026) — ex.: disciplina. Só líderes/pastor veem o motivo.
+ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_de DATE;
+ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_ate DATE;
+ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_motivo VARCHAR(200);
+ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_por VARCHAR(120);

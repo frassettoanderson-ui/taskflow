@@ -963,7 +963,9 @@
       const nomeMes = MESES[Number(mes.slice(5)) - 1];
       const comVagas = d.ocorrencias.filter((o) => o.vagas.length);
       const semVagas = d.ocorrencias.filter((o) => !o.vagas.length);
-      const total = d.pessoas.length, resp = d.pessoas.filter((p) => p.respondeu).length, faltam = total - resp;
+      // bloqueado o mês inteiro não entra na conta (não precisa escolher datas)
+      const ativos = d.pessoas.filter((p) => !p.bloqueado_mes);
+      const total = ativos.length, resp = ativos.filter((p) => p.respondeu).length, faltam = total - resp;
       const liberado = d.status !== 'fechado', gerado = d.status === 'escalado';
 
       // 3 passos
@@ -990,7 +992,7 @@
         // acompanhamento: quem já escolheu as datas e quem falta (a escala só gera com todos)
         const pct = total ? Math.round(resp / total * 100) : 0;
         const porMin = {};
-        d.pessoas.forEach((p) => p.ministerios.forEach((mi) => {
+        ativos.forEach((p) => p.ministerios.forEach((mi) => {
           const x = porMin[mi.id] = porMin[mi.id] || { nome: mi.nome, cor: mi.cor, t: 0, r: 0 };
           x.t++; if (p.respondeu) x.r++;
         }));
@@ -1057,21 +1059,24 @@
       const lista = document.getElementById('ac-lista');
       if (lista) {
         const ini = (n) => { const p = nomeBonito(n).split(' ').filter((x) => x.length > 2); return ((p[0] || n)[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
-        const faltamL = d.pessoas.filter((p) => !p.respondeu), jaL = d.pessoas.filter((p) => p.respondeu);
+        const faltamL = ativos.filter((p) => !p.respondeu), jaL = ativos.filter((p) => p.respondeu);
+        const bloqL = d.pessoas.filter((p) => p.bloqueio);
         let filtro = faltamL.length ? 'faltam' : 'ja';
-        const status = (p) => !p.respondeu ? '<span class="st st-aberto">falta</span>'
+        const status = (p) => p.bloqueio && filtro === 'bloq' ? `<span class="st st-bloq">🔒 até ${dataBR(p.bloqueio.ate).slice(0, 5)}</span>`
+          : (p.bloqueio ? '<span class="st-cad" title="bloqueado parte do mês">🔒</span> ' : '') + (!p.respondeu ? '<span class="st st-aberto">falta</span>'
           : p.pelo_lider ? '<span class="sub-txt">não vai servir</span>'
-          : `<span class="st st-ok">✓ ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`;
+          : `<span class="st st-ok">✓ ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`);
         const desenhar = () => {
           document.getElementById('ac-filtros').innerHTML =
             `<button class="pilula ${filtro === 'faltam' ? 'ativa' : ''}" data-f="faltam">Faltam · ${faltamL.length}</button>
-             <button class="pilula ${filtro === 'ja' ? 'ativa' : ''}" data-f="ja">Já escolheram · ${jaL.length}</button>`;
-          const arr = (filtro === 'faltam' ? faltamL : jaL).slice().sort((a, b) => nomeBonito(a.nome).localeCompare(nomeBonito(b.nome), 'pt-BR'));
+             <button class="pilula ${filtro === 'ja' ? 'ativa' : ''}" data-f="ja">Já escolheram · ${jaL.length}</button>
+             ${bloqL.length ? `<button class="pilula ${filtro === 'bloq' ? 'ativa' : ''}" data-f="bloq">🔒 Bloqueados · ${bloqL.length}</button>` : ''}`;
+          const arr = (filtro === 'faltam' ? faltamL : filtro === 'bloq' ? bloqL : jaL).slice().sort((a, b) => nomeBonito(a.nome).localeCompare(nomeBonito(b.nome), 'pt-BR'));
           lista.innerHTML = arr.length ? arr.map((p) => `<button class="mm-item" data-p="${p.id}">
               <span class="mm-av" style="--cor:${esc((p.ministerios[0] || {}).cor || '#888')}">${esc(ini(p.nome))}</span>
               <span class="mm-txt"><b>${esc(nomeBonito(p.nome))}</b><small>${p.ministerios.map((mi) => esc(mi.nome)).join(' · ')}${p.cadastro_pendente ? ' · cadastro pendente' : ''}</small></span>
               ${status(p)}<span class="mm-seta">›</span></button>`).join('')
-            : `<p class="vazio">${filtro === 'faltam' ? '🎉 Todos já escolheram as datas.' : 'Ninguém escolheu ainda.'}</p>`;
+            : `<p class="vazio">${filtro === 'faltam' ? '🎉 Todos já escolheram as datas.' : filtro === 'bloq' ? 'Ninguém bloqueado.' : 'Ninguém escolheu ainda.'}</p>`;
           document.querySelectorAll('#ac-filtros [data-f]').forEach((b) => b.addEventListener('click', () => { filtro = b.dataset.f; desenhar(); }));
           lista.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => opcoesPessoa(d.pessoas.find((x) => String(x.id) === b.dataset.p))));
         };
@@ -1081,10 +1086,14 @@
         const nome = nomeBonito(p.nome);
         const fmt = (k) => { const dt = new Date(k.slice(0, 10) + 'T12:00'); return `${DIAS[dt.getDay()]} ${dt.getDate()}${k.length > 10 ? ' · ' + k.slice(11) : ''}`; };
         const item = (acao, ic, tx, sub) => `<button class="op-item" data-op="${acao}"><span class="op-ic">${ic}</span><span class="op-tx"><b>${tx}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="mm-seta">›</span></button>`;
-        const corpo = (!p.respondeu ? '<p class="desc" style="margin-top:0">Ainda não escolheu as datas.</p>'
+        const bq = p.bloqueio;
+        const corpo = (bq ? `<div class="bloq-box">🔒 <b>Bloqueado das escalas</b> de ${dataBR(bq.de)} até ${dataBR(bq.ate)}${bq.motivo ? `<div class="sub-txt">Motivo: ${esc(bq.motivo)}</div>` : ''}${bq.por ? `<div class="sub-txt">por ${esc(bq.por)}</div>` : ''}</div>` : '')
+          + (p.bloqueado_mes ? '' : !p.respondeu ? '<p class="desc" style="margin-top:0">Ainda não escolheu as datas.</p>'
             : p.pelo_lider ? '<p class="desc" style="margin-top:0">Marcado que não vai servir neste mês.</p>'
             : `<p class="desc" style="margin-top:0">Pode servir em:</p><div class="esc-chips" style="margin-bottom:12px">${p.datas.map((k) => `<span class="chip-pessoa">${fmt(k)}</span>`).join('')}</div>`)
-          + (!p.respondeu ? item('lembrar', '💬', 'Lembrar pelo WhatsApp', 'manda o link pra escolher as datas') + item('semdias', '🚫', 'Não vai servir este mês', 'conta como respondido') : '');
+          + (!p.respondeu && !p.bloqueado_mes ? item('lembrar', '💬', 'Lembrar pelo WhatsApp', 'manda o link pra escolher as datas') + item('semdias', '🚫', 'Não vai servir este mês', 'conta como respondido') : '')
+          + (bq ? item('editbloq', '✏️', 'Mudar o período do bloqueio', '') + item('desbloq', '🔓', 'Desbloquear', 'volta a poder ser escalado')
+                : item('bloq', '🔒', 'Bloquear por um período', 'ex.: disciplina · fica fora das escalas'));
         const m = abrirModal(nome, corpo);
         const bt = (op) => m.el.querySelector(`[data-op="${op}"]`);
         if (bt('lembrar')) bt('lembrar').addEventListener('click', async () => {
@@ -1093,6 +1102,33 @@
           const url = new URL('disponibilidade.html?t=' + x.token, location.href).href;
           m.fechar();
           mostrarLink(p.nome, url, p.telefone, `Oi, ${nome.split(' ')[0]}! As escalas de ${nomeMes} estão abertas. Escolha aqui os dias em que você pode servir: ${url}`);
+        });
+        const formBloq = () => {
+          m.fechar();
+          const hoje = new Date().toISOString().slice(0, 10);
+          const f = abrirModal('Bloquear ' + nome.split(' ')[0], `<form id="fb" class="form-grid" style="max-width:none">
+            <p class="desc" style="margin-top:0">Enquanto estiver bloqueado, ${esc(nome.split(' ')[0])} não entra na escala, não precisa escolher datas e não assume trocas. Se já estiver escalado nesse período, sai da escala.</p>
+            <div class="linha"><label>De<input type="date" id="fb-de" value="${esc(bq ? bq.de : hoje)}" required></label>
+              <label>Até<input type="date" id="fb-ate" value="${esc(bq ? bq.ate : '')}" required></label></div>
+            <label>Motivo (opcional)<input type="text" id="fb-mot" maxlength="200" value="${esc(bq ? bq.motivo || '' : '')}" placeholder="só líderes e pastor veem"></label>
+            <button type="submit">🔒 Bloquear</button><p id="fb-msg" class="erro"></p></form>`);
+          f.el.querySelector('#fb').addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const r = await api('escalas/membros/' + p.id + '/bloqueio', { method: 'PUT', body: JSON.stringify({
+              de: f.el.querySelector('#fb-de').value, ate: f.el.querySelector('#fb-ate').value, motivo: f.el.querySelector('#fb-mot').value }) });
+            const x = await r.json();
+            if (!r.ok) { f.el.querySelector('#fb-msg').textContent = x.erro || 'Erro'; return; }
+            f.fechar();
+            if (x.tirado_de) alert(`${nome.split(' ')[0]} saiu de ${x.tirado_de} ${x.tirado_de === 1 ? 'escala' : 'escalas'} nesse período. Confira as vagas que ficaram em aberto.`);
+            carregar();
+          });
+        };
+        if (bt('bloq')) bt('bloq').addEventListener('click', formBloq);
+        if (bt('editbloq')) bt('editbloq').addEventListener('click', formBloq);
+        if (bt('desbloq')) bt('desbloq').addEventListener('click', async () => {
+          if (!confirm(`Desbloquear ${nome}?`)) return;
+          await api('escalas/membros/' + p.id + '/bloqueio', { method: 'DELETE' });
+          m.fechar(); carregar();
         });
         if (bt('semdias')) bt('semdias').addEventListener('click', async () => {
           if (!confirm(`Marcar que ${nome} não vai servir em ${nomeMes}?`)) return;

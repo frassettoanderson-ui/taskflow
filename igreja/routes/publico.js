@@ -66,9 +66,12 @@ async function mesesAbertos(igreja_id) {
 }
 
 router.get('/disponibilidade/:token', dispLimiter, async (req, res) => {
-  const { rows } = await db.query('SELECT id, igreja_id, nome FROM membros WHERE escala_token=$1', [req.params.token]);
+  const { rows } = await db.query(
+    `SELECT id, igreja_id, nome, to_char(bloq_de,'YYYY-MM-DD') AS bloq_de, to_char(bloq_ate,'YYYY-MM-DD') AS bloq_ate
+       FROM membros WHERE escala_token=$1`, [req.params.token]);
   if (!rows.length) return res.status(404).json({ erro: 'Link inválido' });
   const me = rows[0];
+  const bloqueado = (data) => !!me.bloq_ate && data >= me.bloq_de && data <= me.bloq_ate;   // fora das escalas nesse período
   const igr = await db.query('SELECT nome FROM igrejas WHERE id=$1', [me.igreja_id]);
   const meses = await mesesAbertos(me.igreja_id);
   // só os cultos/eventos em que algum ministério da pessoa vai atuar
@@ -77,7 +80,7 @@ router.get('/disponibilidade/:token', dispLimiter, async (req, res) => {
   for (const mes of meses) {
     const [ini, fim] = intervaloMes(mes);
     const occs = await anexarNecessidades(me.igreja_id, await ocorrencias(me.igreja_id, ini, fim));
-    occs.filter((o) => o.nec.some((n) => meusMin.has(n.ministerio_id)))
+    occs.filter((o) => o.nec.some((n) => meusMin.has(n.ministerio_id)) && !bloqueado(o.data))
       .forEach((o) => out.push({ data: o.data, titulo: o.titulo, hora: o.hora, tipo: o.tipo }));
   }
   const marc = meses.length ? (await db.query(

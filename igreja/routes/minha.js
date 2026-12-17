@@ -28,6 +28,7 @@ const SQL_PARA_MIM = `
     JOIN membros me ON me.id = $2
    WHERE t.igreja_id = $1 AND t.status = 'aberta' AND e.data >= CURRENT_DATE
      AND t.solicitante_id <> $2 AND COALESCE(sol.conjuge_id,0) <> $2
+     AND NOT (me.bloq_ate IS NOT NULL AND e.data BETWEEN me.bloq_de AND me.bloq_ate)
      AND EXISTS (SELECT 1 FROM ministerio_membros mm WHERE mm.membro_id=$2 AND mm.ministerio_id=s.ministerio_id)
      AND (s.funcao_id IS NULL OR EXISTS (SELECT 1 FROM membro_funcoes mf WHERE mf.membro_id=$2 AND mf.funcao_id=s.funcao_id))
      AND NOT EXISTS (SELECT 1 FROM escalas s2 JOIN eventos e2 ON e2.id=s2.evento_id WHERE s2.membro_id=$2 AND e2.data=e.data)
@@ -59,8 +60,11 @@ router.get('/', async (req, res) => {
       WHERE s.membro_id=$1 AND s.igreja_id=$2 AND e.data >= CURRENT_DATE
       ORDER BY e.data, e.hora`, [mid, igId])).rows;
   const meses = (await db.query(
-    `SELECT em.mes, (r.membro_id IS NOT NULL) AS respondeu
-       FROM escala_meses em LEFT JOIN disponibilidade_respostas r ON r.mes=em.mes AND r.membro_id=$2
+    `SELECT em.mes, (r.membro_id IS NOT NULL OR (me.bloq_ate IS NOT NULL
+              AND me.bloq_de <= to_date(em.mes || '-01','YYYY-MM-DD')
+              AND me.bloq_ate >= (to_date(em.mes || '-01','YYYY-MM-DD') + INTERVAL '1 month - 1 day')::date)) AS respondeu
+       FROM escala_meses em JOIN membros me ON me.id=$2
+       LEFT JOIN disponibilidade_respostas r ON r.mes=em.mes AND r.membro_id=$2
       WHERE em.igreja_id=$1 AND em.status='aberto' AND em.mes >= to_char(CURRENT_DATE,'YYYY-MM') ORDER BY em.mes`, [igId, mid])).rows;
   const ministerios = (await db.query(
     `SELECT mi.nome, mi.cor, mm.lider FROM ministerio_membros mm JOIN ministerios mi ON mi.id=mm.ministerio_id
