@@ -57,8 +57,10 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
 - **Grupo OX** (fonte: `oxfitness/src/app/apresentacao/conteudo.ts`):
   - cadeia: fábrica → importação → aduaneira → estoque → distribuição;
   - armazéns em Itajaí/SC e Vitória/ES (aduaneiros) e em Pescaria Brava/SC (estoque).
-- **Fotos reais:** só a fachada (foto 264, com o letreiro MAXPUMP).
-  - As fotos internas da academia mostram Panatta e OxPro, então NÃO usar como MaxPump.
+- **Fotos reais:** a fachada da academia (foto 264, letreiro MAXPUMP), o armazém (`armazem-fachada.webp`, `armazem-interno.webp`, enviados em 17/12) e o escudo EUA x Brasil (`escudo-eua-brasil.webp`).
+  - As fotos internas da academia mostram Panatta e OxPro: NÃO legendar como MaxPump. Desde 17/12 entram na seção **Showroom** (`sr-*.webp`, tiradas de `oxfitness/public/v2/f/`) só como "a academia do grupo", a pedido do usuário ("a academia é o showroom").
+- **Quem somos** (17/12): primeira versão escrita a partir da TRAJETORIA da apresentação; o usuário vai mandar um resumo atualizado para trocar.
+- **Redes** (seção contato): Instagram @oxproimports, Instagram @oxfitnesstrainingcenter (showroom), YouTube @oxfitnessbrasil. Não há Instagram próprio da OXFITNESS BRASIL conhecido.
 
 ## Publicação (09/12/2026)
 1. **OX Cloud:** endpoint NO AR (commit 1305d50, push feito). Responde 200 com 218 itens; outra marca → 404.
@@ -91,5 +93,5 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
 ## Falta
 
 - (DNS trocado e HTTPS ativo em 09/12/2026; o site está NO AR.)
-- Instagram e CNPJ no rodapé, se o usuário quiser.
-- Configurador: aprovação da amostra → máscaras das outras máquinas (pontos por máquina) → link no menu e na ficha.
+- CNPJ no rodapé, se o usuário quiser.
+- Configurador: PAUSADO pelo usuário em 09/12 (retomar em outro momento). A amostra segue no ar só pelo endereço direto, sem link no site. Quando voltar: máscaras das outras máquinas (pontos por máquina) → link no menu e na ficha.
