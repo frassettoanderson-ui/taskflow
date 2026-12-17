@@ -669,7 +669,8 @@ router.get('/membros', async (req, res) => {
   const igId = ig(req);
   // membros que estão em >= 1 ministério
   const membros = await db.query(
-    `SELECT DISTINCT me.id, me.nome, me.telefone, me.cadastro_pendente
+    `SELECT DISTINCT me.id, me.nome, me.telefone, me.cadastro_pendente,
+            EXISTS (SELECT 1 FROM usuarios u WHERE u.membro_id = me.id AND u.ativo) AS tem_acesso
      FROM membros me JOIN ministerio_membros mm ON mm.membro_id = me.id
      JOIN ministerios mi ON mi.id = mm.ministerio_id
      WHERE me.igreja_id=$1 AND ($2::int[] IS NULL OR mi.id = ANY($2)) ORDER BY me.nome`, [igId, req.escopo]
@@ -687,8 +688,14 @@ router.get('/membros', async (req, res) => {
      WHERE s.igreja_id=$1 AND e.data >= CURRENT_DATE
      ORDER BY e.data, e.hora`, [igId]
   );
+  // funções de cada um
+  const fun = await db.query(
+    `SELECT mf.membro_id, f.nome FROM membro_funcoes mf JOIN funcoes f ON f.id = mf.funcao_id
+     WHERE f.igreja_id=$1 AND f.ativo ORDER BY f.nome`, [igId]
+  );
   const porMembro = {};
-  membros.rows.forEach((m) => (porMembro[m.id] = { ...m, ministerios: [], proximas: [] }));
+  membros.rows.forEach((m) => (porMembro[m.id] = { ...m, ministerios: [], funcoes: [], proximas: [] }));
+  fun.rows.forEach((r) => porMembro[r.membro_id]?.funcoes.push(r.nome));
   mins.rows.forEach((r) => porMembro[r.membro_id]?.ministerios.push({ nome: r.nome, cor: r.cor }));
   prox.rows.forEach((r) => porMembro[r.membro_id]?.proximas.push(r));
   res.json(Object.values(porMembro));

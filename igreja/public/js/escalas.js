@@ -1089,26 +1089,60 @@
   //  MEMBROS (dos ministérios)
   // ══════════════════════════════════════════════
   VIEWS['escalas-membros'] = async () => {
-    app.innerHTML = `<div class="painel"><h2>Membros dos ministérios</h2>
-      <p class="desc">Quem faz parte de algum ministério, com os ministérios e as próximas escalas. Envie a cada um o <b>link de disponibilidade</b> para ele marcar quando pode servir.</p>
-      <div id="lista-mm"></div></div>`;
-    const membros = await getJSON('escalas/membros');
-    document.getElementById('lista-mm').innerHTML = tabela(membros, [
-      ['Nome', (m) => `<b>${esc(m.nome)}</b>${m.cadastro_pendente ? ' <span class="tag-pendente">cadastro pendente</span>' : ''}${m.telefone ? `<div class="sub-txt">${esc(m.telefone)}</div>` : ''}`],
-      ['Ministérios', (m) => m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join(' ')],
-      ['Próximas escalas', (m) => m.proximas.length
-        ? m.proximas.slice(0, 4).map((p) => `<div class="prox-linha"><span class="min-dot" style="background:${esc(p.cor)}"></span> ${dataBR(p.data)}${p.hora ? ' ' + p.hora : ''} — ${esc(p.titulo)} <span class="sub-txt">(${esc(p.ministerio)})</span></div>`).join('')
-        : '<span class="sub-txt">Sem escalas futuras.</span>'],
-      ['', (m) => `<button class="acao-link" data-link="${m.id}" data-nome="${esc(m.nome)}" data-fone="${esc(m.telefone || '')}">🔗 Link disponibilidade</button>`],
-    ], 'Nenhum membro em ministérios ainda. Vá em Ministérios › Membros.');
-
-    document.querySelectorAll('[data-link]').forEach((b) => b.addEventListener('click', async () => {
-      const r = await api('escalas/membros/' + b.dataset.link + '/token', { method: 'POST' });
-      const d = await r.json(); if (!r.ok) { alert('Erro ao gerar link'); return; }
-      const url = new URL('disponibilidade.html?t=' + d.token, location.href).href;
-      mostrarLink(b.dataset.nome, url, b.dataset.fone);
-    }));
+    const urlAcesso = new URL('login.html', location.href).href;
+    const msgAcesso = `Paz! As escalas agora ficam no sistema da Abarim.\nEntre em: ${urlAcesso}\nLogin: seu número de celular\nSenha: 123456 (no 1º acesso ele pede pra você criar a sua)\nLá você vê suas escalas, marca os dias que pode servir e pede troca.`;
+    app.innerHTML = `<div class="painel">
+      <div class="mm-acesso">
+        <div><b>Link de acesso</b><span class="sub-txt">Um só para todos: entram com o telefone e a senha.</span></div>
+        <div class="linha">
+          <button id="mm-copiar" class="ghost pequeno">📋 Copiar</button>
+          <a class="botao ghost pequeno" href="https://wa.me/?text=${encodeURIComponent(msgAcesso)}" target="_blank" style="text-decoration:none">💬 WhatsApp</a>
+        </div>
+      </div>
+      <h2 class="mm-tit">Membros dos ministérios <small id="mm-total"></small></h2>
+      <input type="search" id="mm-busca" placeholder="Buscar por nome..." class="mm-busca">
+      <div id="lista-mm" class="mm-lista"></div></div>`;
+    document.getElementById('mm-copiar').addEventListener('click', async (ev) => {
+      try { await navigator.clipboard.writeText(msgAcesso); ev.target.textContent = '✓ Copiada'; } catch (e) { prompt('Copie a mensagem:', msgAcesso); }
+    });
+    const membros = (await getJSON('escalas/membros'))
+      .map((m) => ({ ...m, nome: nomeBonito(m.nome) }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    document.getElementById('mm-total').textContent = `(${membros.length})`;
+    const lista = document.getElementById('lista-mm');
+    const desenhar = (filtro) => {
+      const f = (filtro || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const vis = membros.filter((m) => !f || m.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(f));
+      lista.innerHTML = vis.length
+        ? vis.map((m) => `<button class="mm-item" data-id="${m.id}">${esc(m.nome)}${m.cadastro_pendente ? ' <span class="tag-pendente">pendente</span>' : ''}<span class="mm-seta">›</span></button>`).join('')
+        : `<p class="vazio">${membros.length ? 'Ninguém com esse nome.' : 'Nenhum membro em ministérios ainda. Vá em Ministérios › Membros.'}</p>`;
+      lista.querySelectorAll('.mm-item').forEach((b) => b.addEventListener('click', () => fichaMembro(membros.find((x) => x.id === Number(b.dataset.id)))));
+    };
+    document.getElementById('mm-busca').addEventListener('input', (e) => desenhar(e.target.value));
+    desenhar('');
   };
+
+  // "MARIA DA SILVA" → "Maria da Silva" (nomes da base vêm em maiúsculas)
+  function nomeBonito(n) {
+    n = String(n || '').trim();
+    if (n !== n.toUpperCase()) return n;
+    return n.toLowerCase().split(/\s+/).map((p, i) => (i > 0 && ['da', 'de', 'do', 'das', 'dos', 'e'].includes(p)) ? p : p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+  }
+
+  // Ficha do membro (abre ao tocar no nome)
+  function fichaMembro(m) {
+    const fone = String(m.telefone || '').replace(/\D/g, '');
+    abrirModal(esc(m.nome), `
+      <div class="mm-ficha">
+        <div class="mm-campo"><span>Telefone</span><b>${m.telefone ? `<a href="https://wa.me/55${fone}" target="_blank">${esc(m.telefone)}</a>` : '—'}</b></div>
+        <div class="mm-campo"><span>Acesso ao sistema</span><b>${m.tem_acesso ? '✓ tem acesso' : '<span class="sub-txt">sem acesso</span>'}</b></div>
+        <div class="mm-campo"><span>Ministérios</span><div>${m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join(' ') || '—'}</div></div>
+        <div class="mm-campo"><span>Funções</span><b>${m.funcoes.length ? esc(m.funcoes.join(', ')) : '—'}</b></div>
+        <div class="mm-campo mm-col"><span>Próximas escalas</span>${m.proximas.length
+          ? m.proximas.slice(0, 6).map((p) => `<div class="prox-linha"><span class="min-dot" style="background:${esc(p.cor)}"></span> ${dataBR(p.data)}${p.hora ? ' ' + p.hora : ''} — ${esc(p.titulo)} <span class="sub-txt">(${esc(p.ministerio)})</span></div>`).join('')
+          : '<span class="sub-txt">Sem escalas futuras.</span>'}</div>
+      </div>`);
+  }
 
   // Link do pré-cadastro (a pessoa completa o cadastro de membro)
   function linkCadastro(nome, token, telefone) {

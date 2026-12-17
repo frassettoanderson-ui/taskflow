@@ -913,3 +913,21 @@ html[data-tema="claro"] ::-webkit-scrollbar-thumb { border-color: var(--bg); }
   .dash-kpis{ grid-template-columns:1fr; }
 }
 .menu .item, .menu .item:hover { box-shadow: none; transform: none; }
+
+/* Escalas › Membros: lista compacta + ficha */
+.mm-acesso{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; margin-bottom:16px; border:1px solid var(--border); border-radius:12px; background:var(--surface-2); }
+.mm-acesso > div:first-child{ display:flex; flex-direction:column; gap:2px; }
+.mm-acesso .linha{ margin:0; gap:8px; display:flex; flex-wrap:nowrap; }
+.mm-acesso .linha > *{ flex:1; white-space:nowrap; text-align:center; justify-content:center; display:inline-flex; align-items:center; border:1px solid var(--border); }
+@media (max-width:700px){ .mm-acesso .linha{ width:100%; } }
+.mm-tit small{ font-size:.85rem; color:var(--muted); font-weight:500; margin-left:4px; }
+.mm-busca{ margin:4px 0 10px; width:100%; max-width:none; }
+.mm-lista{ display:flex; flex-direction:column; }
+.mm-item{ all:unset; box-sizing:border-box; display:flex; align-items:center; gap:8px; width:100%; padding:11px 4px; border-bottom:1px solid var(--border); cursor:pointer; font-weight:500; color:var(--text); }
+.mm-item:hover{ background:var(--surface-2); }
+.mm-seta{ margin-left:auto; color:var(--faint); font-size:1.2rem; line-height:1; }
+.mm-ficha{ display:flex; flex-direction:column; }
+.mm-campo{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--border); }
+.mm-campo > span:first-child{ color:var(--muted); font-size:.85rem; }
+.mm-campo.mm-col{ flex-direction:column; align-items:stretch; gap:6px; border-bottom:0; }
+.mm-campo a{ color:inherit; }
