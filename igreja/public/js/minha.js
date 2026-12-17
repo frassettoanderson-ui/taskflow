@@ -35,13 +35,13 @@
       <div class="ev-min"><i></i>${esc(e.ministerio)}${e.funcao ? ' · ' + esc(e.funcao) : ''}</div>
       ${e.equipe ? `<div class="ev-eq">Com ${esc(e.equipe)}</div>` : ''}
       <div class="ev-acoes">${e.nao_vai
-        ? `<span class="ev-status nao">✕ Você avisou que não vai${e.troca ? '. Um colega pode assumir.' : ''}</span><button class="ghost pequeno" data-desfazer-nao="${e.id}">Desfazer</button>`
+        ? `<span class="ev-status nao">${ic('fechar')} Você avisou que não vai${e.troca ? '. Um colega pode assumir.' : ''}</span><button class="ghost pequeno" data-desfazer-nao="${e.id}">Desfazer</button>`
         : e.troca
-        ? `<span class="ev-status">⇄ Troca pedida, esperando alguém assumir</span><button class="ghost pequeno" data-cancelar="${e.troca.id}">Desistir</button>`
+        ? `<span class="ev-status">${ic('troca')} Troca pedida, esperando alguém assumir</span><button class="ghost pequeno" data-cancelar="${e.troca.id}">Desistir</button>`
         : `${e.confirmado
-            ? `<span class="ev-status ok">✓ Presença confirmada</span>`
-            : `<button class="ev-btn-confirmar" data-confirmar="${e.id}">✓ Confirmar presença</button>`}
-           <button class="ev-btn-mais" data-mais="${e.id}" aria-label="Mais opções">⋯ Mais</button>`}</div>
+            ? `<span class="ev-status ok">${ic('check')} Presença confirmada</span>`
+            : `<button class="ev-btn-confirmar" data-confirmar="${e.id}">${ic('check')} Confirmar presença</button>`}
+           <button class="ev-btn-mais" data-mais="${e.id}" aria-label="Mais opções">${ic('pontos')} Mais</button>`}</div>
     </div>`;
   }
 
@@ -73,13 +73,13 @@
     // ⋯ Mais: pedir troca · não vou poder ir · (desfazer confirmação)
     app.querySelectorAll('[data-mais]').forEach((b) => b.addEventListener('click', () => {
       const e = pegar(b.dataset.mais), q = quando(e.data, e.hora);
-      const item = (op, ic, tx, sub, cls) => `<button class="op-item ${cls || ''}" data-op="${op}"><span class="op-ic">${ic}</span><span class="op-tx"><b>${tx}</b><small>${sub}</small></span><span class="mm-seta">›</span></button>`;
+      const item = (op, icn, tx, sub, cls) => `<button class="op-item ${cls || ''}" data-op="${op}"><span class="op-ic">${icn}</span><span class="op-tx"><b>${tx}</b><small>${sub}</small></span><span class="mm-seta">${ic('chevron')}</span></button>`;
       const m = abrirModal(esc(e.titulo), `
         <p class="desc" style="margin:0 0 10px">${q.semana}, ${q.dia} de ${q.mes}${q.hora ? ' às ' + q.hora : ''} · ${esc(e.ministerio)}${e.funcao ? ' · ' + esc(e.funcao) : ''}</p>
         <div class="op-lista">
-          ${item('troca', '⇄', 'Pedir troca', 'Você continua escalado até um colega assumir')}
-          ${item('nao', '✕', 'Não vou poder ir', 'Avisa o líder e libera a vaga para um colega', 'perigo')}
-          ${e.confirmado ? item('desconf', '↺', 'Desfazer confirmação', 'Volta para "a confirmar"') : ''}
+          ${item('troca', ic('troca'), 'Pedir troca', 'Você continua escalado até um colega assumir')}
+          ${item('nao', ic('proibido'), 'Não vou poder ir', 'Avisa o líder e libera a vaga para um colega', 'perigo')}
+          ${e.confirmado ? item('desconf', ic('desfazer'), 'Desfazer confirmação', 'Volta para "a confirmar"') : ''}
         </div>`);
       m.el.querySelectorAll('[data-op]').forEach((o) => o.addEventListener('click', () => {
         m.fechar();
@@ -141,29 +141,29 @@
     // botão em destaque: só enquanto a pessoa não escolheu as datas do mês aberto
     const avisos = d.meses.filter((m) => !m.respondeu).map((m) => `
       <a class="btn-datas" href="${linkDias}">
-        <span class="btn-datas-ic">📅</span>
+        <span class="btn-datas-ic">${ic('calendario')}</span>
         <span><b>Selecionar datas disponíveis</b><small>Escala de ${esc(nomeMes(m.mes))}: marque os dias em que você pode servir</small></span>
-        <span class="mm-seta">›</span>
+        <span class="mm-seta">${ic('chevron')}</span>
       </a>`).join('');
 
     const cultos = await api('minha/culto').then((r) => (r.ok ? r.json() : [])).catch(() => []);
     const cultoAgora = cultos.map((c) => {
       const its = c.grupos.flatMap((g) => g.itens), f = its.filter((i) => i.feito_por).length;
       return `<button class="btn-datas cu-banner" data-ir-culto>
-        <span class="btn-datas-ic">✓</span>
+        <span class="btn-datas-ic">${ic('check')}</span>
         <span><b>${c.antes ? 'Hoje às ' + esc(String(c.hora).slice(0, 5)) : 'Culto em andamento'} · ${esc(c.ministerio)}</b><small>Checklist: ${f} de ${its.length} feitos. Toque para abrir.</small></span>
-        <span class="mm-seta">›</span></button>`;
+        <span class="mm-seta">${ic('chevron')}</span></button>`;
     }).join('');
     const [prox, ...depois] = d.escalas;
     const nOfertas = d.trocas_para_mim.length;
     app.innerHTML = `
       <div class="mi-ola">
         <h2>Olá, ${esc(primeiroNome)}!</h2>
-        <div class="mi-chips">${d.ministerios.map((m) => `<span class="mi-chip" style="--cor:${COR(m.cor)}">${m.lider ? '★ ' : ''}${esc(m.nome)}</span>`).join('') || '<span class="desc">Você ainda não está em nenhum ministério.</span>'}</div>
+        <div class="mi-chips">${d.ministerios.map((m) => `<span class="mi-chip" style="--cor:${COR(m.cor)}">${m.lider ? ic('lider') + ' ' : ''}${esc(m.nome)}</span>`).join('') || '<span class="desc">Você ainda não está em nenhum ministério.</span>'}</div>
       </div>
       ${cultoAgora}
       ${avisos}
-      ${nOfertas ? `<button class="mi-aviso troca" data-ir-trocas><span class="mi-aviso-ic">⇄</span><span><b>${nOfertas === 1 ? '1 pessoa precisa' : nOfertas + ' pessoas precisam'} de troca</b><br>Veja se você pode assumir.</span></button>` : ''}
+      ${nOfertas ? `<button class="mi-aviso troca" data-ir-trocas><span class="mi-aviso-ic">${ic('troca')}</span><span><b>${nOfertas === 1 ? '1 pessoa precisa' : nOfertas + ' pessoas precisam'} de troca</b><br>Veja se você pode assumir.</span></button>` : ''}
       <h3 class="mi-secao">Seu próximo evento</h3>
       ${prox ? cartao(prox, true) : '<div class="painel"><p class="vazio">Você não está escalado nos próximos dias.</p></div>'}
       ${depois.length ? `<h3 class="mi-secao">Depois</h3>${depois.map((e) => cartao(e)).join('')}` : ''}`;
@@ -194,7 +194,7 @@
         corpo += `<div class="cu-grupo"><div class="cu-gtit"><b>${esc(g.titulo)}</b><span>${fe}/${g.itens.length}</span></div>
           ${!respUnico && g.responsaveis ? `<p class="cu-resp">${esc(g.responsaveis)}</p>` : ''}
           ${g.itens.map((i) => `<button class="cu-item${i.feito_por ? ' ok' : ''}" data-ev="${c.evento_id}" data-item="${i.id}">
-            <span class="cu-box">${i.feito_por ? '✓' : ''}</span><span class="cu-tx">${esc(i.texto)}</span>
+            <span class="cu-box">${i.feito_por ? ic('check') : ''}</span><span class="cu-tx">${esc(i.texto)}</span>
             ${i.feito_por ? `<small>${esc(nomeCurto(i.feito_por))} · ${esc(i.feito_em)}</small>` : ''}</button>`).join('')}
         </div>`;
       });
@@ -206,7 +206,7 @@
         <div class="cu-pct"><b>${pct}%</b><small>${feitos} de ${itens.length}</small></div></div>
       <div class="es-barra ac-barra"><i style="width:${pct}%"></i></div>
       ${corpo || '<p class="vazio">O líder ainda não montou o checklist deste ministério.</p>'}
-      ${c.equipe.length ? `<p class="cu-eq">Equipe: ${c.equipe.map((p) => `<span class="${p.confirmado ? 'ok' : p.nao_vai ? 'nao' : ''}">${p.confirmado ? '✓ ' : ''}${esc(nomeCurto(p.nome))}</span>` + (p.funcao ? ` <span>(${esc(p.funcao)})</span>` : '')).join(', ')}</p>` : ''}
+      ${c.equipe.length ? `<p class="cu-eq">Equipe: ${c.equipe.map((p) => `<span class="${p.confirmado ? 'ok' : p.nao_vai ? 'nao' : ''}">${p.confirmado ? ic('check') + ' ' : ''}${esc(nomeCurto(p.nome))}</span>` + (p.funcao ? ` <span>(${esc(p.funcao)})</span>` : '')).join(', ')}</p>` : ''}
     </div>`;
   }
   const nomeCurto = (n) => { const p = String(n || '').trim().split(/\s+/); const f = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); return p.length > 1 ? f(p[0]) + ' ' + f(p[p.length - 1]).charAt(0) + '.' : f(p[0] || ''); };
@@ -225,12 +225,12 @@
       if (!document.body.contains(raiz) || ocupado) return;
       raiz.innerHTML = cultos.length ? cultos.map(htmlCulto).join('')
         : `<div class="painel"><p class="vazio">Nenhum culto seu agora. O checklist abre 1h antes do culto em que você está escalado.</p></div>
-           <button class="mi-aviso troca" data-voltar style="width:100%;text-align:left"><span class="mi-aviso-ic">←</span><span><b>Voltar ao início</b></span></button>`;
+           <button class="mi-aviso troca" data-voltar style="width:100%;text-align:left"><span class="mi-aviso-ic">${ic('voltar')}</span><span><b>Voltar ao início</b></span></button>`;
       const v = raiz.querySelector('[data-voltar]'); if (v) v.addEventListener('click', () => navegar('minha'));
       raiz.querySelectorAll('.cu-item').forEach((b) => b.addEventListener('click', async () => {
         const feito = !b.classList.contains('ok');
         b.classList.toggle('ok', feito);                       // resposta na hora; a lista se acerta no próximo ciclo
-        b.querySelector('.cu-box').textContent = feito ? '✓' : '';
+        b.querySelector('.cu-box').innerHTML = feito ? ic('check') : '';
         const sm = b.querySelector('small'); if (sm && !feito) sm.remove();
         ocupado = true;
         try {
@@ -281,7 +281,7 @@
           <p id="c-msg" class="erro"></p>
         </form>
       </div>
-      ${pendente ? '' : `<a class="mi-aviso troca" href="${linkDias}"><span class="mi-aviso-ic">📅</span><span><b>Meus dias</b><br>Mudar os dias em que posso servir.</span></a>`}`;
+      ${pendente ? '' : `<a class="mi-aviso troca" href="${linkDias}"><span class="mi-aviso-ic">${ic('calendario')}</span><span><b>Meus dias</b><br>Mudar os dias em que posso servir.</span></a>`}`;
     document.getElementById('fc').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const r = await api('minha/cadastro', { method: 'PUT', body: JSON.stringify({

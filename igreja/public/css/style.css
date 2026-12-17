@@ -1143,3 +1143,22 @@ html[data-tema="claro"] .ev-data{ color:color-mix(in srgb, var(--cor) 65%, #000)
 .ed-cand{ width:100%; margin-bottom:6px; }
 .ed-cand.fraco .ed-nome{ color:var(--accent-2); font-weight:500; }
 .ed-cand.ocupado{ opacity:.75; }
+/* ═══ Ícones da família Abarim (js/icones.js) ═══ */
+.ic-svg{ width:1.15em; height:1.15em; flex:0 0 auto; vertical-align:-.2em; }
+button .ic-svg, .botao .ic-svg, .acao-link .ic-svg{ margin-right:.15em; }
+button > .ic-svg:only-child, .modal-x .ic-svg, .ed-x .ic-svg, .mb2-rem .ic-svg, .chip-x .ic-svg{ margin:0; }
+.menu .ic{ display:inline-grid; place-items:center; }
+.menu .ic .ic-svg{ width:22px; height:22px; }
+.grupo-head .seta{ display:inline-grid; place-items:center; }
+.grupo-head .seta .ic-svg{ width:14px; height:14px; }
+.tabbar .ic-svg{ width:24px; height:24px; margin:0; }
+.op-ic .ic-svg, .mi-aviso-ic .ic-svg{ width:20px; height:20px; }
+.btn-datas-ic .ic-svg{ width:24px; height:24px; }
+.es-estado-ic .ic-svg{ width:22px; height:22px; }
+.mi .seta .ic-svg{ width:17px; height:17px; }
+.mm-seta{ display:inline-grid; place-items:center; color:var(--faint); }
+.mm-seta .ic-svg{ width:16px; height:16px; }
+.btn-tema .ic-svg, #btn-menu .ic-svg{ width:20px; height:20px; margin:0; }
+.st .ic-svg, .chip-pessoa .ic-svg, .ed-pres .ic-svg, .lider-chip .ic-svg, .chip-min .ic-svg, .mi-chip .ic-svg, .tag-semanal .ic-svg, .tag-pendente .ic-svg, .pr-legenda .ic-svg, .cu-eq .ic-svg{ width:.95em; height:.95em; vertical-align:-.12em; margin:0; }
+.cu-box .ic-svg{ width:16px; height:16px; stroke-width:2.2; }
+.modal-x .ic-svg{ width:20px; height:20px; }

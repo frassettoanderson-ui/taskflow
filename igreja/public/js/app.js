@@ -8,11 +8,7 @@ const mesISO = () => new Date().toISOString().slice(0, 7);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Ícones SVG (estilo lucide)
-const ICON = {
-  check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
-  pencil: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
-  trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>',
-};
+const ICON = { check: ic('check'), pencil: ic('editar'), trash: ic('excluir') };   // família própria (js/icones.js)
 
 async function api(path, opts = {}) {
   const r = await fetch('api/' + path, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -54,7 +50,7 @@ function abrirModal(titulo, corpoHTML) {
   const ov = document.createElement('div');
   ov.className = 'modal-overlay';
   ov.innerHTML = `<div class="modal-box">
-    <div class="modal-head"><h2>${titulo}</h2><button class="modal-x" title="Fechar">✕</button></div>
+    <div class="modal-head"><h2>${titulo}</h2><button class="modal-x" title="Fechar">${ic('fechar')}</button></div>
     <div class="modal-body">${corpoHTML}</div>
   </div>`;
   document.body.appendChild(ov);
@@ -220,15 +216,8 @@ function desenharAbas(rota) {
 }
 
 // ─── Barra fixa embaixo (celular) ───
-const ICONES = {
-  inicio: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/>',
-  escalas: '<path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/><path d="M8 15h2v2h-2z"/>',
-  pessoas: '<path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>',
-  trocas: '<path d="M7 10h14l-4 -4"/><path d="M17 14h-14l4 4"/>',
-  perfil: '<path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/>',
-  mais: '<path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/>',
-};
-const icone = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n]}</svg>`;
+const ICONES = { trocas: 'troca', perfil: 'perfil' };   // nome da aba → ícone da família (js/icones.js)
+const icone = (n) => ic(ICONES[n] || n);
 let TABS = [];
 function montarTabbar({ total, acesso, escalas, membro }) {
   const lider = total || acesso === 'lider';
@@ -289,9 +278,9 @@ const kfmt = (v) => (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1).replace('.0', '
 VIEWS.dashboard = async () => {
   app.innerHTML = `<div class="dash">
     <div class="strip-wrap">
-      <button class="strip-arrow" id="strip-prev" title="Anterior">‹</button>
+      <button class="strip-arrow" id="strip-prev" title="Anterior">${ic('chevron_esq')}</button>
       <div class="month-strip" id="strip"></div>
-      <button class="strip-arrow" id="strip-next" title="Próximo">›</button>
+      <button class="strip-arrow" id="strip-next" title="Próximo">${ic('chevron')}</button>
     </div>
 
     <div class="dash-grid-1">
@@ -299,10 +288,10 @@ VIEWS.dashboard = async () => {
         <h2>Até o momento <small id="lbl-mes"></small></h2>
         <div class="momento-row">
           <div class="momento-itens">
-            <div class="mi mi-entrou"><span class="seta up">↑</span><div><b>Entrou</b><small>Receitas</small></div><strong id="d-entrou" class="val-entrada"></strong></div>
-            <div class="mi mi-saiu"><span class="seta down">↓</span><div><b>Saiu</b><small>Despesas</small></div><strong id="d-saiu" class="val-saida"></strong></div>
-            <div class="mi mi-sobrou"><span class="seta eq">→</span><div><b>Sobrou</b><small>Saldo do mês</small></div><strong id="d-sobrou"></strong></div>
-            <div class="mi mi-saldo"><span class="seta sal">Σ</span><div><b>Saldo atual</b><small>Em todas as contas</small></div><strong id="d-saldo-total"></strong></div>
+            <div class="mi mi-entrou"><span class="seta up">${ic('entrada')}</span><div><b>Entrou</b><small>Receitas</small></div><strong id="d-entrou" class="val-entrada"></strong></div>
+            <div class="mi mi-saiu"><span class="seta down">${ic('saida')}</span><div><b>Saiu</b><small>Despesas</small></div><strong id="d-saiu" class="val-saida"></strong></div>
+            <div class="mi mi-sobrou"><span class="seta eq">${ic('financeiro')}</span><div><b>Sobrou</b><small>Saldo do mês</small></div><strong id="d-sobrou"></strong></div>
+            <div class="mi mi-saldo"><span class="seta sal">${ic('banco')}</span><div><b>Saldo atual</b><small>Em todas as contas</small></div><strong id="d-saldo-total"></strong></div>
           </div>
           <div class="donut-wrap"><canvas id="g-donut"></canvas></div>
         </div>
@@ -372,20 +361,20 @@ async function carregarDashboard() {
   document.getElementById('d-total-pend').textContent = '– ' + brl(d.total_pendente);
 
   // Listas
-  document.getElementById('d-apagar').innerHTML = listaMini(d.a_pagar, 'Nada futuro. 🎉');
-  document.getElementById('d-pendentes').innerHTML = listaMini(d.pendentes, 'Nada atrasado. 🎉');
+  document.getElementById('d-apagar').innerHTML = listaMini(d.a_pagar, 'Nada futuro.');
+  document.getElementById('d-pendentes').innerHTML = listaMini(d.pendentes, 'Nada atrasado.');
 
   // KPIs da igreja (membros + bancos) — cada conta tem botão de atualizar saldo
   document.getElementById('d-kpis').innerHTML =
-    `<div class="kpi"><span>👥 Membros ativos</span><strong>${d.membros_ativos}</strong></div>` +
+    `<div class="kpi"><span>${ic('pessoas')} Membros ativos</span><strong>${d.membros_ativos}</strong></div>` +
     d.bancos.map((b) => `<div class="kpi kpi-banco">
-        <div class="kpi-topo"><span>${b.caixinha ? '🐷' : '🏦'} ${esc(b.nome)}</span></div>
+        <div class="kpi-topo"><span>${ic(b.caixinha ? 'cofrinho' : 'banco')} ${esc(b.nome)}</span></div>
         <strong>${brl(b.saldo)}</strong>
-        <button class="kpi-ajuste" data-ajuste="${b.id}" data-nome="${esc(b.nome)}" data-saldo="${b.saldo}">✎ Editar Saldo</button>
+        <button class="kpi-ajuste" data-ajuste="${b.id}" data-nome="${esc(b.nome)}" data-saldo="${b.saldo}">${ic('editar')} Editar saldo</button>
       </div>`).join('') +
     `<div class="kpi kpi-acao">${d.tem_caixinha
-        ? '<button class="btn-caixinha" id="btn-depositar">🐷 Depositar na caixinha</button>'
-        : '<button class="btn-caixinha" id="btn-criar-caixinha">🐷 Criar caixinha</button>'}</div>`;
+        ? '<button class="btn-caixinha" id="btn-depositar">' + ic('cofrinho') + ' Depositar na caixinha</button>'
+        : '<button class="btn-caixinha" id="btn-criar-caixinha">' + ic('cofrinho') + ' Criar caixinha</button>'}</div>`;
 
   document.querySelectorAll('[data-ajuste]').forEach((btn) => btn.addEventListener('click', () =>
     abrirAjusteSaldo(btn.dataset.ajuste, btn.dataset.nome, Number(btn.dataset.saldo), carregarDashboard)));
@@ -453,7 +442,7 @@ VIEWS['admin-igrejas'] = async () => {
     ['Membros', (i) => i.membros],
     ['Lançamentos', (i) => i.lancamentos],
     ['Criada', (i) => dataBR(i.criado_em)],
-    ['', (i) => `<button class="acao-link" data-users="${i.id}" data-nome="${esc(i.nome)}">👥 Ver usuários</button>`],
+    ['', (i) => `<button class="acao-link" data-users="${i.id}" data-nome="${esc(i.nome)}">${ic('pessoas')} Ver usuários</button>`],
   ], 'Nenhuma igreja.');
 
   document.querySelectorAll('[data-users]').forEach((b) => b.addEventListener('click', async () => {
@@ -472,7 +461,7 @@ const ACESSOS = {
   pastor:     { nome: 'Pastor',        desc: 'Acesso total' },
   admin:      { nome: 'Administrador', desc: 'Acesso total' },
   financeiro: { nome: 'Financeiro',    desc: 'Só o financeiro: lançamentos, contas, relatórios' },
-  lider:      { nome: 'Líder',         desc: 'Os ministérios em que é ★ líder: membros, cadastro e escala' },
+  lider:      { nome: 'Líder',         desc: 'Os ministérios que lidera: membros, cadastro e escala' },
   membro:     { nome: 'Membro',        desc: 'Minha área: ver a escala, marcar os dias, pedir troca' },
 };
 const nomeAcesso = (p) => (ACESSOS[p] ? ACESSOS[p].nome : (p === 'contador' || p === 'tesoureiro' ? 'Financeiro' : p));
@@ -546,11 +535,11 @@ VIEWS.usuarios = async () => {
     cache = await getJSON('usuarios');
     $('lista').innerHTML = tabela(cache, [
       ['Nome', (u) => esc(u.nome)],
-      ['Acesso', (u) => `<b>${esc(nomeAcesso(u.papel))}</b>` + (u.papel === 'lider' ? `<span class="us-sub">${u.lider_de ? '★ ' + esc(u.lider_de) : '<span class="us-alerta">ainda não é ★ líder de nenhum ministério</span>'}</span>` : '')],
+      ['Acesso', (u) => `<b>${esc(nomeAcesso(u.papel))}</b>` + (u.papel === 'lider' ? `<span class="us-sub">${u.lider_de ? ic('lider') + ' ' + esc(u.lider_de) : '<span class="us-alerta">ainda não lidera nenhum ministério</span>'}</span>` : '')],
       ['Entra com', (u) => `<span class="nowrap">${esc(u.email || u.telefone || '—')}</span>`],
       ['Situação', (u) => `<span class="badge ${u.ativo ? 'ativo' : 'inativo'}">${u.ativo ? 'Ativo' : 'Inativo'}</span>${u.senha_provisoria ? ' <span class="badge pendente">senha provisória</span>' : ''}`],
-      ['', (u) => `<span class="nowrap"><button class="acao-link" data-edit="${u.id}">✎ Editar</button>
-                   <button class="acao-link" data-reset="${u.id}">🔑 Nova senha</button></span>`],
+      ['', (u) => `<span class="nowrap"><button class="acao-link" data-edit="${u.id}">${ic('editar')} Editar</button>
+                   <button class="acao-link" data-reset="${u.id}">${ic('chave')} Nova senha</button></span>`],
     ], 'Nenhum usuário.');
     document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editar(cache.find((x) => String(x.id) === b.dataset.edit))));
     document.querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('click', async () => {
@@ -938,7 +927,7 @@ async function buildFixa(host) {
       ['Centro', (f) => esc(f.centro_custo_nome || '—')],
       ['Dia', (f) => f.dia_vencimento],
       ['Valor', (f) => `<span class="val-saida">${brl(f.valor)}</span>`],
-      ['', (f) => `<button class="acao-link acao-del" data-del="${f.id}">✕</button>`],
+      ['', (f) => `<button class="acao-link acao-del" data-del="${f.id}">${ic('excluir')}</button>`],
     ]);
     ligarDelete('despesas-fixas', listar);
   }
@@ -1093,8 +1082,8 @@ async function buildFornecedores(host) {
       ['Nome', (f) => esc(f.nome)],
       ['Telefone', (f) => esc(f.telefone || '—')],
       ['CPF/CNPJ', (f) => esc(f.documento || '—')],
-      ['', (f) => `<button class="acao-link" data-edit="${f.id}">✎ Editar</button>
-                   <button class="acao-link acao-del" data-del="${f.id}">✕</button>`],
+      ['', (f) => `<button class="acao-link" data-edit="${f.id}">${ic('editar')} Editar</button>
+                   <button class="acao-link acao-del" data-del="${f.id}">${ic('excluir')}</button>`],
     ]);
     document.querySelectorAll('[data-edit]').forEach((b) =>
       b.addEventListener('click', () => editar(cache.find((x) => String(x.id) === b.dataset.edit))));
@@ -1272,7 +1261,7 @@ VIEWS['contas-pagar'] = async () => {
         <button class="btn-ico" data-edit="${l.id}" title="Editar">${ICON.pencil}</button>
         <button class="btn-ico excluir" data-del="${l.id}" title="Excluir">${ICON.trash}</button>
       </div>`],
-    ], 'Nenhuma conta pendente neste mês. 🎉');
+    ], 'Nenhuma conta pendente neste mês.');
 
     document.querySelectorAll('[data-pagar]').forEach((b) =>
       b.addEventListener('click', async () => {
@@ -1390,8 +1379,8 @@ async function buildBancos(host) {
       ['Conta', (b) => esc(b.conta || '—')],
       ['Chave PIX', (b) => esc(b.chave_pix || '—')],
       ['Saldo atual', (b) => `<b>${brl(b.saldo_atual)}</b>`],
-      ['', (b) => `<button class="acao-link" data-edit="${b.id}">✎ Editar</button>
-                   <button class="acao-link acao-del" data-del="${b.id}">✕</button>`],
+      ['', (b) => `<button class="acao-link" data-edit="${b.id}">${ic('editar')} Editar</button>
+                   <button class="acao-link acao-del" data-del="${b.id}">${ic('excluir')}</button>`],
     ]);
     document.querySelectorAll('[data-edit]').forEach((btn) =>
       btn.addEventListener('click', () => abrirEdicao(btn.dataset.edit)));
@@ -1454,8 +1443,8 @@ async function buildCentros(host) {
     cache = await getJSON('centros-custo');
     document.getElementById('lista').innerHTML = tabela(cache, [
       ['Nome', (c) => esc(c.nome)],
-      ['', (c) => `<button class="acao-link" data-edit="${c.id}">✎ Editar</button>
-                   <button class="acao-link acao-del" data-del="${c.id}">✕</button>`],
+      ['', (c) => `<button class="acao-link" data-edit="${c.id}">${ic('editar')} Editar</button>
+                   <button class="acao-link acao-del" data-del="${c.id}">${ic('excluir')}</button>`],
     ]);
     document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
       const c = cache.find((x) => String(x.id) === b.dataset.edit);
@@ -1490,8 +1479,8 @@ async function buildFormas(host) {
     cache = await getJSON('formas-pagamento');
     document.getElementById('lista').innerHTML = tabela(cache, [
       ['Nome', (f) => esc(f.nome)],
-      ['', (f) => `<button class="acao-link" data-edit="${f.id}">✎ Editar</button>
-                   <button class="acao-link acao-del" data-del="${f.id}">✕</button>`],
+      ['', (f) => `<button class="acao-link" data-edit="${f.id}">${ic('editar')} Editar</button>
+                   <button class="acao-link acao-del" data-del="${f.id}">${ic('excluir')}</button>`],
     ]);
     document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
       const f = cache.find((x) => String(x.id) === b.dataset.edit);
@@ -1621,9 +1610,9 @@ VIEWS['membro-consultar'] = async () => {
       ['Telefone', (m) => esc(m.telefone || '—')],
       ['Nascimento', (m) => dataBR(m.data_nascimento) || '—'],
       ['Situação', (m) => `<span class="badge ${m.ativo ? 'ativo' : 'inativo'}">${m.ativo ? 'Ativo' : 'Inativo'}</span>`],
-      ['', (m) => `<button class="acao-link" data-edit="${m.id}">✎ Editar</button>` + (acessoTotal() ? `
+      ['', (m) => `<button class="acao-link" data-edit="${m.id}">${ic('editar')} Editar</button>` + (acessoTotal() ? `
                    <button class="acao-link" data-toggle="${m.id}">${m.ativo ? 'Inativar' : 'Ativar'}</button>
-                   <button class="acao-link acao-del" data-delmembro="${m.id}">✕ Excluir</button>` : '')],
+                   <button class="acao-link acao-del" data-delmembro="${m.id}">${ic('excluir')} Excluir</button>` : '')],
     ]);
     document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => abrirEdicao(b.dataset.edit)));
     document.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', async () => {
@@ -1680,7 +1669,7 @@ VIEWS['membro-aniversariantes'] = async () => {
   </div>`;
   const lista = await getJSON('membros/aniversariantes');
   const quando = (a) => a.dias === 0
-    ? '<span class="badge ativo">Hoje 🎂</span>'
+    ? '<span class="badge ativo">Hoje ' + ic('bolo') + '</span>'
     : a.dias === 1 ? '<span class="badge pendente">Amanhã</span>' : `Em ${a.dias} dias`;
   document.getElementById('lista').innerHTML = tabela(lista, [
     ['Nome', (a) => esc(a.nome)],
@@ -1708,9 +1697,9 @@ VIEWS['relatorio-despesas'] = async () => {
 
   app.innerHTML = `
     <div class="strip-wrap">
-      <button class="strip-arrow" id="strip-prev">‹</button>
+      <button class="strip-arrow" id="strip-prev">${ic('chevron_esq')}</button>
       <div class="month-strip" id="strip"></div>
-      <button class="strip-arrow" id="strip-next">›</button>
+      <button class="strip-arrow" id="strip-next">${ic('chevron')}</button>
     </div>
     <div class="painel">
       <h2>Despesas por categoria <small id="lbl-mes"></small></h2>
@@ -2199,7 +2188,7 @@ function marcarAniversarioNoMenu(qtd) {
       h.classList.add('com-aniv');
       const b = document.createElement('span');
       b.className = 'aniv-badge';
-      b.textContent = qtd + ' 🎂';
+      b.innerHTML = qtd + ' ' + ic('bolo');
       h.insertBefore(b, h.querySelector('.seta'));
     }
   });

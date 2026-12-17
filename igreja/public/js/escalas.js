@@ -27,7 +27,7 @@
   };
   const tipoInfo = (t) => TIPO[t === 'culto_fixo' ? 'culto' : t] || TIPO.evento;
   const tipoTag = (t) => { const i = tipoInfo(t); return `<span class="tag-tipo ${i.cls}">${i.nome}</span>`; };
-  const fixoTag = '<span class="tag-semanal" title="Repete toda semana">↻ toda semana</span>';
+  const fixoTag = '<span class="tag-semanal" title="Repete toda semana">' + ic('repetir') + ' toda semana</span>';
   const optTipos = (sel) => Object.entries(TIPO).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v.nome}</option>`).join('');
   const DIASEM = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
 
@@ -86,15 +86,15 @@
 
     // opções do ministério (abre ao tocar no cartão)
     function opcoes(m) {
-      const item = (acao, ic, tx, sub, cls) => `<button class="op-item ${cls || ''}" data-op="${acao}"><span class="op-ic">${ic}</span><span class="op-tx"><b>${tx}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="mm-seta">›</span></button>`;
+      const item = (acao, icn, tx, sub, cls) => `<button class="op-item ${cls || ''}" data-op="${acao}"><span class="op-ic">${icn}</span><span class="op-tx"><b>${tx}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="mm-seta">${ic('chevron')}</span></button>`;
       const { el, fechar } = abrirModal(`<span class="min-dot" style="background:${esc(m.cor)}"></span> ${esc(m.nome)}`, `
         <div class="op-lista">
-          ${item('membros', '👥', 'Membros', `${m.qtd_membros} pessoa${m.qtd_membros == 1 ? '' : 's'}${m.lideres ? ' · líder: ' + esc(m.lideres.split(', ').map(nomeBonito).join(', ')) : ''}`)}
-          ${item('funcoes', '🧩', 'Funções', 'Cargos e quantas pessoas de cada')}
-          ${item('checklist', '✓', 'Checklist do culto', 'Tarefas que a equipe marca em todo culto')}
-          ${m.usa_bandas ? item('bandas', '🎸', 'Bandas', 'Grupos fixos que tocam juntos') : ''}
-          ${T ? item('editar', '✎', 'Editar', 'Nome, cor e descrição') : ''}
-          ${T ? item('excluir', '✕', 'Excluir ministério', '', 'perigo') : ''}
+          ${item('membros', ic('pessoas'), 'Membros', `${m.qtd_membros} pessoa${m.qtd_membros == 1 ? '' : 's'}${m.lideres ? ' · líder: ' + esc(m.lideres.split(', ').map(nomeBonito).join(', ')) : ''}`)}
+          ${item('funcoes', ic('funcoes'), 'Funções', 'Cargos e quantas pessoas de cada')}
+          ${item('checklist', ic('checklist'), 'Checklist do culto', 'Tarefas que a equipe marca em todo culto')}
+          ${m.usa_bandas ? item('bandas', ic('bandas'), 'Bandas', 'Grupos fixos que tocam juntos') : ''}
+          ${T ? item('editar', ic('editar'), 'Editar', 'Nome, cor e descrição') : ''}
+          ${T ? item('excluir', ic('excluir'), 'Excluir ministério', '', 'perigo') : ''}
         </div>`);
       el.querySelectorAll('[data-op]').forEach((b) => b.addEventListener('click', async () => {
         const op = b.dataset.op; fechar();
@@ -117,10 +117,10 @@
         ? mins.map((m) => `<button class="min-card" data-min="${m.id}" style="--cor:${esc(m.cor)}">
             <span class="min-card-cor"></span>
             <span class="min-card-txt"><b>${esc(m.nome)}</b>
-              <small>${m.qtd_membros} pessoa${m.qtd_membros == 1 ? '' : 's'} · ${m.lideres ? '★ ' + esc(m.lideres.split(', ').map(nomeBonito).join(', ')) : 'sem líder'}</small>
+              <small>${m.qtd_membros} pessoa${m.qtd_membros == 1 ? '' : 's'} · ${m.lideres ? ic('lider') + ' ' + esc(m.lideres.split(', ').map(nomeBonito).join(', ')) : 'sem líder'}</small>
               ${m.descricao ? `<small>${esc(m.descricao)}</small>` : ''}</span>
-            <span class="mm-seta">›</span></button>`).join('')
-        : `<div class="painel"><p class="vazio">${T ? 'Nenhum ministério criado ainda. Toque em "+ Novo ministério".' : 'Você ainda não é ★ líder de nenhum ministério. Peça ao pastor.'}</p></div>`;
+            <span class="mm-seta">${ic('chevron')}</span></button>`).join('')
+        : `<div class="painel"><p class="vazio">${T ? 'Nenhum ministério criado ainda. Toque em "+ Novo ministério".' : 'Você ainda não é líder de nenhum ministério. Peça ao pastor.'}</p></div>`;
       lista.querySelectorAll('[data-min]').forEach((b) => b.addEventListener('click', () => opcoes(mins.find((x) => String(x.id) === b.dataset.min))));
     }
 
@@ -132,7 +132,7 @@
         const gs = grupos.filter((g) => g.momento === mo);
         return `<h4 class="ck-mom">${MOM[mo]}</h4>${gs.length ? gs.map((g) => `<button class="min-card ck-g" data-g="${g.id}" style="--cor:${esc(m.cor)}">
           <span class="min-card-txt"><b>${esc(g.titulo)}</b><small>${g.itens.length} tarefa${g.itens.length === 1 ? '' : 's'}${g.responsaveis ? ' · ' + esc(g.responsaveis) : ''}</small></span>
-          <span class="mm-seta">›</span></button>`).join('') : '<p class="sub-txt" style="margin:0 0 8px">Nenhum grupo.</p>'}`;
+          <span class="mm-seta">${ic('chevron')}</span></button>`).join('') : '<p class="sub-txt" style="margin:0 0 8px">Nenhum grupo.</p>'}`;
       };
       const { el, fechar } = abrirModal('Checklist · ' + esc(m.nome), `
         <p class="desc">Vale para todo culto. De 1h antes até o fim do culto, quem está escalado vê esta lista no app e vai marcando; o que um marca aparece para todos.</p>
@@ -193,7 +193,7 @@
           ? det.funcoes.map((f) => `<div class="mb2-item fn-item">
                <span class="fn-item-nome">${esc(f.nome)} ${f.casal ? '<span class="tag-tipo tag-especial">casal</span>' : ''}</span>
                <label class="fn-item-qtd">Qtd <input type="number" min="0" value="${f.qtd_padrao == null ? 1 : f.qtd_padrao}" data-qtdf="${f.id}"></label>
-               <button class="mb2-rem" data-delf="${f.id}" title="Excluir">✕</button></div>`).join('')
+               <button class="mb2-rem" data-delf="${f.id}" title="Excluir">${ic('fechar')}</button></div>`).join('')
           : '<p class="vazio">Nenhuma função ainda.</p>';
         el.querySelectorAll('[data-delf]').forEach((b) => b.addEventListener('click', async () => {
           await api('escalas/funcoes/' + b.dataset.delf, { method: 'DELETE' });
@@ -246,13 +246,13 @@
         document.getElementById('mb-equipe').innerHTML = equipe.length
           ? equipe.map((mid) => `<div class="mb2-item mb2-item-col">
                <div class="mb2-row"><span>${esc(porId[mid] ? porId[mid].nome : '—')}
-                   ${porId[mid] && porId[mid].cadastro_pendente ? `<button type="button" class="tag-pendente" data-linkcad="${mid}" title="Reenviar o link do cadastro">cadastro pendente · 🔗 link</button>` : ''}</span>
+                   ${porId[mid] && porId[mid].cadastro_pendente ? `<button type="button" class="tag-pendente" data-linkcad="${mid}" title="Reenviar o link do cadastro">cadastro pendente · ${ic('link')} link</button>` : ''}</span>
                  <span class="mb2-acoes">${acessoTotal()
-                   ? `<button type="button" class="lider-chip ${lideres.has(mid) ? 'on' : ''}" data-lider="${mid}" title="Líder do ministério">★ Líder</button>
-                      <button class="mb2-rem" data-rem="${mid}" title="Remover">✕</button>`
-                   : (lideres.has(mid) ? '<span class="lider-chip on">★ Líder</span>' : `<button class="mb2-rem" data-rem="${mid}" title="Remover">✕</button>`)}</span></div>
+                   ? `<button type="button" class="lider-chip ${lideres.has(mid) ? 'on' : ''}" data-lider="${mid}" title="Líder do ministério">${ic('lider')} Líder</button>
+                      <button class="mb2-rem" data-rem="${mid}" title="Remover">${ic('fechar')}</button>`
+                   : (lideres.has(mid) ? '<span class="lider-chip on">' + ic('lider') + ' Líder</span>' : `<button class="mb2-rem" data-rem="${mid}" title="Remover">${ic('fechar')}</button>`)}</span></div>
                ${funcoes.length ? `<div class="mb2-funcs">${funcoes.map((f) => `<button type="button" class="fn-chip ${(fnDe[mid] || new Set()).has(f.id) ? 'on' : ''}" data-m="${mid}" data-f="${f.id}">${esc(f.nome)}</button>`).join('')}</div>` : ''}
-               ${temCasal ? `<div class="mb2-conj">💍 ${conj[mid] && porId[conj[mid]] ? esc(porId[conj[mid]].nome) : '<span class="sub-txt">sem cônjuge</span>'} <button type="button" class="acao-link" data-conj="${mid}">${conj[mid] ? 'trocar' : 'definir'}</button></div>` : ''}
+               ${temCasal ? `<div class="mb2-conj">${ic('alianca')} ${conj[mid] && porId[conj[mid]] ? esc(porId[conj[mid]].nome) : '<span class="sub-txt">sem cônjuge</span>'} <button type="button" class="acao-link" data-conj="${mid}">${conj[mid] ? 'trocar' : 'definir'}</button></div>` : ''}
              </div>`).join('')
           : '<p class="vazio">Ninguém ainda. Busque acima para adicionar.</p>';
         el.querySelectorAll('[data-rem]').forEach((b) => b.addEventListener('click', () => {
@@ -396,7 +396,7 @@
               const variaveis = funcoes.filter((f) => !idsFixos.has(Number(f.id)));
               return `<div class="banda-card">
                 <div class="banda-card-head"><b>${esc(b.nome)}</b>
-                  <button class="mb2-rem" data-delb="${b.id}" title="Excluir">✕</button></div>
+                  <button class="mb2-rem" data-delb="${b.id}" title="Excluir">${ic('fechar')}</button></div>
                 <div class="esc-chips">
                   ${fixos.map((x) => `<span class="chip-pessoa">${esc(x.funcao)}: <b>${esc(x.membro)}</b></span>`).join('')}
                   ${variaveis.map((f) => `<span class="chip-pessoa chip-var">${esc(f.nome)}: variável</span>`).join('')}
@@ -474,9 +474,9 @@
       <div class="toolbar toolbar-mes">
         <b>Avulsos (com data)</b>
         <span style="flex:1"></span>
-        <button class="pequeno" id="mes-ant">‹</button>
+        <button class="pequeno" id="mes-ant">${ic('chevron_esq')}</button>
         <b id="mes-lbl"></b>
-        <button class="pequeno" id="mes-prox">›</button>
+        <button class="pequeno" id="mes-prox">${ic('chevron')}</button>
       </div>
       <div id="lista-ev"></div>
     </div>`;
@@ -513,7 +513,7 @@
       const pintarSel = () => {
         document.getElementById('evm-sel').innerHTML = selMin.length
           ? selMin.map((id) => `<div class="mb2-item"><span><span class="min-dot" style="background:${esc(porId[id].cor)}"></span> ${esc(porId[id].nome)}</span>
-               <button type="button" class="mb2-rem" data-remmin="${id}" title="Remover">✕</button></div>`).join('')
+               <button type="button" class="mb2-rem" data-remmin="${id}" title="Remover">${ic('fechar')}</button></div>`).join('')
           : '<p class="vazio" style="margin:4px 0">Nenhum ministério selecionado. Busque acima.</p>';
         document.querySelectorAll('[data-remmin]').forEach((b) => b.addEventListener('click', () => {
           const i = selMin.indexOf(Number(b.dataset.remmin)); if (i >= 0) selMin.splice(i, 1);
@@ -605,7 +605,7 @@
         ['Horário', (f) => f.hora || '—'],
         ['', (f) => `<span data-abrirfixo="${f.id}" hidden></span>
                      <button class="acao-link" data-dupfixo="${f.id}">⧉ Duplicar</button>
-                     <button class="acao-link acao-del" data-delfixo="${f.id}">✕ Excluir</button>`],
+                     <button class="acao-link acao-del" data-delfixo="${f.id}">${ic('excluir')} Excluir</button>`],
       ], 'Nenhum evento fixo. Crie um acima marcando "Fixo".');
       linhasClicaveis('lista-fixos', '[data-abrirfixo]', (m) => abrirConfig({ fixo: Number(m.dataset.abrirfixo) }));
       document.querySelectorAll('[data-dupfixo]').forEach((b) => b.addEventListener('click', async () => {
@@ -630,7 +630,7 @@
         ['Escalados', (e) => `${e.qtd_escalados}`],
         ['', (e) => `<span data-abrirev="${e.id}" hidden></span>
                      <button class="acao-link" data-escalar="${e.id}">Montar escala</button>
-                     <button class="acao-link acao-del" data-delev="${e.id}">✕ Excluir</button>`],
+                     <button class="acao-link acao-del" data-delev="${e.id}">${ic('excluir')} Excluir</button>`],
       ], 'Nenhum evento avulso neste mês.');
       linhasClicaveis('lista-ev', '[data-abrirev]', (m) => abrirConfig({ evento: Number(m.dataset.abrirev) }));
       document.querySelectorAll('[data-escalar]').forEach((b) => b.addEventListener('click', () => abrirEscala(b.dataset.escalar, listar)));
@@ -659,7 +659,7 @@
         <input type="text" class="cm-fn-nome" placeholder="Função (ex.: Vocal, Recepção…)">
         <label class="cm-fn-q">Qtd <input type="number" min="0" value="1" class="cm-fn-qtd"></label>
         <label class="check-linha cm-fn-casal"><input type="checkbox" class="cm-fn-c"> casal</label>
-        <button type="button" class="mb2-rem cm-fn-x" title="Tirar">✕</button></div>`;
+        <button type="button" class="mb2-rem cm-fn-x" title="Tirar">${ic('fechar')}</button></div>`;
     const { fechar } = abrirModal('Novo ministério', `
       <form id="cm-form" class="form-grid">
         <div class="linha">
@@ -736,7 +736,7 @@
     const excecoes = ehFixo ? await getJSON('escalas/cultos-fixos/' + reg.id + '/excecoes') : [];
 
     app.innerHTML = `
-    <button class="acao-link cfg-voltar" id="cfg-voltar">← Voltar para Eventos e Cultos</button>
+    <button class="acao-link cfg-voltar" id="cfg-voltar">${ic('voltar')} Voltar para Eventos e Cultos</button>
     <div class="painel">
       <div class="cfg-topo"><h2 id="cfg-nome">${esc(reg.titulo)}</h2> ${tipoTag(tipoAtual)} ${ehFixo ? fixoTag : ''}</div>
       <div class="form-grid">
@@ -753,7 +753,7 @@
         ${ehFixo ? '' : `<label>Observação<input type="text" id="cfg-obs" value="${esc(reg.observacao || '')}" placeholder="opcional"></label>`}
       </div>
       ${excecoes.length ? `<div class="cfg-exc"><b>Dias excluídos</b> <span class="sub-txt">não acontece nesses dias</span>
-        <div class="esc-chips" style="margin-top:6px">${excecoes.map((d) => `<span class="chip-pessoa">${dataBR(d)}<button class="chip-x" data-volta="${d}" title="Voltar a acontecer neste dia">↺</button></span>`).join('')}</div></div>` : ''}
+        <div class="esc-chips" style="margin-top:6px">${excecoes.map((d) => `<span class="chip-pessoa">${dataBR(d)}<button class="chip-x" data-volta="${d}" title="Voltar a acontecer neste dia">${ic('desfazer')}</button></span>`).join('')}</div></div>` : ''}
     </div>
 
     <div class="painel">
@@ -769,7 +769,7 @@
 
     const voltar = () => navegar(alvo.voltar || 'escalas-eventos');
     document.getElementById('cfg-voltar').addEventListener('click', voltar);
-    if (alvo.voltar === 'escalas-calendario') document.getElementById('cfg-voltar').textContent = '← Voltar para o Calendário';
+    if (alvo.voltar === 'escalas-calendario') document.getElementById('cfg-voltar').innerHTML = ic('voltar') + ' Voltar para o Calendário';
     document.querySelectorAll('[data-volta]').forEach((b) => b.addEventListener('click', async () => {
       await api('escalas/cultos-fixos/' + reg.id + '/excecao/' + b.dataset.volta, { method: 'DELETE' });
       b.closest('.chip-pessoa').remove();
@@ -790,7 +790,7 @@
         return `<div class="esc-min cfg-min" style="--cor:${esc(d.cor)}">
           <div class="cfg-min-head"><span class="min-dot" style="background:${esc(d.cor)}"></span> <b>${esc(d.nome)}</b>
             <span class="sub-txt">${sub} ${sub === 1 ? 'pessoa' : 'pessoas'}</span><span style="flex:1"></span>
-            <button type="button" class="mb2-rem" data-tirar="${id}" title="Tirar este ministério">✕</button></div>
+            <button type="button" class="mb2-rem" data-tirar="${id}" title="Tirar este ministério">${ic('fechar')}</button></div>
           ${d.funcoes.map((f) => `<div class="vaga-linha">
             <span class="vaga-nome">${esc(f.nome)} ${f.casal ? '<span class="tag-tipo tag-especial">casal</span>' : ''}</span>
             <div class="cfg-passo">
@@ -871,8 +871,8 @@
         const d = await (r2 && !r2.ok ? r2 : r1).json().catch(() => ({}));
         msg.className = 'erro'; msg.textContent = d.erro || 'Não foi possível salvar.'; return;
       }
-      msg.className = 'sub-txt cfg-ok'; msg.textContent = '✓ Configuração salva';
-      setTimeout(() => { if (msg.textContent === '✓ Configuração salva') msg.textContent = ''; }, 3000);
+      msg.className = 'sub-txt cfg-ok'; msg.innerHTML = ic('check') + ' Configuração salva';
+      setTimeout(() => { if (msg.textContent.trim() === 'Configuração salva') msg.textContent = ''; }, 3000);
     });
   };
 
@@ -889,7 +889,7 @@
     const iniciais = (n) => { const p = nomeBonito(n).split(' ').filter((x) => x.length > 2); return ((p[0] || n)[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
     const curto = (n) => { const p = nomeBonito(n).split(' '); return p.length > 2 ? p[0] + ' ' + p[p.length - 1] : nomeBonito(n); };
     const bola = (id) => { const q = dados.qtd_mes[id] || 0; return `<span class="ed-qtd${q >= 4 ? ' alto' : ''}" title="${q} culto(s) no mês, somando todos os ministérios">${q}</span>`; };
-    const PRES = { confirmado: '<span class="ed-pres ok" title="Confirmou presença">✓</span>', nao_vai: '<span class="ed-pres nao" title="Avisou que não vai">✕</span>' };
+    const PRES = { confirmado: '<span class="ed-pres ok" title="Confirmou presença">' + ic('check') + '</span>', nao_vai: '<span class="ed-pres nao" title="Avisou que não vai">' + ic('fechar') + '</span>' };
 
     async function carregar() {
       dados = await getJSON('escalas/eventos/' + eventoId + '/escala');
@@ -943,7 +943,7 @@
                   ${bola(s.membro_id)}
                   <span class="ed-trocar">Trocar</span>
                 </button>
-                <button class="ed-x" data-rem="${s.id}" aria-label="Tirar da escala">✕</button>
+                <button class="ed-x" data-rem="${s.id}" aria-label="Tirar da escala">${ic('fechar')}</button>
               </div>`).join('')}
               ${Array.from({ length: vagasAbertas }, () => `<button class="ed-vazio" data-add-func="${n.funcao_id}" data-add-min="${minId}" data-casal="${n.casal ? 1 : ''}">+ Escolher ${n.casal ? 'casal' : 'pessoa'}</button>`).join('')}
             </div>`;
@@ -1055,9 +1055,9 @@
     app.innerHTML = `
     <div class="painel">
       <div class="toolbar toolbar-mes">
-        <button class="pequeno" id="es-ant">‹</button>
+        <button class="pequeno" id="es-ant">${ic('chevron_esq')}</button>
         <b id="es-lbl" class="cal-titulo"></b>
-        <button class="pequeno" id="es-prox">›</button>
+        <button class="pequeno" id="es-prox">${ic('chevron')}</button>
       </div>
     </div>
     <div id="es-estado"></div>
@@ -1085,24 +1085,24 @@
       const antes = MESES[(mMes + 10) % 12].toLowerCase();
 
       // um estado só, no lugar dos 3 passos: o que falta acontecer para a escala sair
-      const estado = (cls, ic, tit, txt, extra) => `<div class="painel es-estado ${cls}"><span class="es-estado-ic">${ic}</span>
+      const estado = (cls, icn, tit, txt, extra) => `<div class="painel es-estado ${cls}"><span class="es-estado-ic">${icn}</span>
         <div class="es-estado-tx"><b>${tit}</b><span>${txt}</span>${extra || ''}</div></div>`;
       const barra = (r, t) => `<div class="es-barra ac-barra"><i style="width:${t ? Math.round(r / t * 100) : 0}%"></i></div>`;
       let est;
       if (!liberado) {
-        est = estado('espera', '◷', `Aguardando liberar a escala de ${nomeMes}`,
+        est = estado('espera', ic('cadeado'), `Aguardando liberar a escala de ${nomeMes}`,
           `Abre sozinha no dia 15 de ${antes}${d.pode_liberar ? ', ou libere agora' : ''}.`,
           d.pode_liberar ? `<button id="es-liberar" class="pequeno" style="margin-top:10px" ${comVagas.length ? '' : 'disabled'}>Liberar ${nomeMes} agora</button>` : '');
       } else if (gerado) {
         const em = d.gerado_em_geral ? new Date(d.gerado_em_geral).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
-        est = estado('ok', '✓', `Escala de ${nomeMes} pronta`,
+        est = estado('ok', ic('check'), `Escala de ${nomeMes} pronta`,
           `Gerada automaticamente${em ? ' em ' + em : ''} quando todos escolheram as datas. Dá para ajustar cada dia abaixo.`);
       } else if (faltam) {
-        est = estado('atual', '◔', `Aguardando ${d.lider ? 'a sua equipe' : 'os membros'} escolher as datas`,
+        est = estado('atual', ic('grupo'), `Aguardando ${d.lider ? 'a sua equipe' : 'os membros'} escolher as datas`,
           `${resp} de ${total} já escolheram · ${faltam === 1 ? 'falta 1 pessoa' : 'faltam ' + faltam + ' pessoas'}. A escala sai sozinha quando todos terminarem.`,
           barra(resp, total));
       } else {
-        est = estado('espera', '⧖', 'Sua equipe terminou. Aguardando os outros ministérios',
+        est = estado('espera', ic('ampulheta'), 'Sua equipe terminou. Aguardando os outros ministérios',
           `${geral.resp} de ${geral.total} na igreja já escolheram. Quando todos terminarem, a escala de ${nomeMes} é gerada automaticamente.`,
           outros.length ? `<div class="ac-mins" style="margin-top:10px">${outros.map((m) => `<div class="ac-min"><span><span class="min-dot" style="background:${esc(m.cor)}"></span> ${esc(m.nome)}</span><span class="sub-txt">${m.r}/${m.t}</span>
             <div class="es-barra"><i style="width:${m.t ? Math.round(m.r / m.t * 100) : 0}%;background:${esc(m.cor)}"></i></div></div>`).join('')}</div>` : barra(geral.resp, geral.total));
@@ -1110,7 +1110,7 @@
       document.getElementById('es-estado').innerHTML = est;
 
       let html = '';
-      if (semVagas.length && !d.lider) html += `<div class="painel aviso-cfg"><b>⚠ ${semVagas.length} ${semVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} de ${nomeMes} sem ministérios configurados</b>
+      if (semVagas.length && !d.lider) html += `<div class="painel aviso-cfg"><b>${ic('alerta')} ${semVagas.length} ${semVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} de ${nomeMes} sem ministérios configurados</b>
         <span class="sub-txt">não entram na escala. Configure em Eventos.</span>
         <div class="esc-chips" style="margin-top:8px">${[...new Map(semVagas.map((o) => [o.fixo_id ? 'f' + o.fixo_id : 'e' + o.id, o])).values()].map((o) => `<span class="chip-pessoa">${esc(o.titulo)}${o.fixo_id ? ' (toda semana)' : ' · ' + dataBR(o.data)}</span>`).join('')}</div></div>`;
 
@@ -1131,7 +1131,7 @@
         </div>`;
       }
 
-      if (gerado && acessoTotal()) html += `<div class="painel es-centro"><button id="es-gerar" class="ghost">↻ Gerar de novo</button>
+      if (gerado && acessoTotal()) html += `<div class="painel es-centro"><button id="es-gerar" class="ghost">${ic('repetir')} Gerar de novo</button>
         <p class="sub-txt">Refaz só o que foi gerado automático. O que foi escalado na mão fica.</p></div>`;
       // a escala do mês
       if (liberado && comVagas.length) {
@@ -1161,7 +1161,7 @@
             ['Dia', (t) => `<b>${dataBR(t.data)}</b> <span class="sub-txt">${esc(t.titulo)}${t.hora ? ' · ' + String(t.hora).slice(0, 5) : ''}</span>`],
             ['Ministério', (t) => `<span class="chip-min" style="border-color:${esc(t.cor)};color:${esc(t.cor)}">${esc(t.ministerio)}</span>${t.funcao ? ' <span class="sub-txt">' + esc(t.funcao) + '</span>' : ''}`],
             ['Pedido', (t) => `${esc(t.solicitante)}${t.motivo ? `<div class="sub-txt">“${esc(t.motivo)}”</div>` : ''}`],
-            ['Situação', (t) => t.status === 'feita' ? `<span class="st st-ok">✓ ${esc(t.substituto || '')} assumiu</span>` : '<span class="st st-aberto">aguardando alguém assumir</span>'],
+            ['Situação', (t) => t.status === 'feita' ? `<span class="st st-ok">${ic('check')} ${esc(t.substituto || '')} assumiu</span>` : '<span class="st st-aberto">aguardando alguém assumir</span>'],
           ])}</div>`;
       }
       document.getElementById('es-corpo').innerHTML = html;
@@ -1181,21 +1181,21 @@
         const faltamL = ativos.filter((p) => !p.respondeu), jaL = ativos.filter((p) => p.respondeu);
         const bloqL = d.pessoas.filter((p) => p.bloqueio);
         let filtro = faltamL.length ? 'faltam' : 'ja';
-        const status = (p) => p.bloqueio && filtro === 'bloq' ? `<span class="st st-bloq">🔒 até ${dataBR(p.bloqueio.ate).slice(0, 5)}</span>`
-          : (p.bloqueio ? '<span class="st-cad" title="bloqueado parte do mês">🔒</span> ' : '') + (!p.respondeu ? '<span class="st st-aberto">falta</span>'
+        const status = (p) => p.bloqueio && filtro === 'bloq' ? `<span class="st st-bloq">${ic('cadeado')} até ${dataBR(p.bloqueio.ate).slice(0, 5)}</span>`
+          : (p.bloqueio ? '<span class="st-cad" title="bloqueado parte do mês">' + ic('cadeado') + '</span> ' : '') + (!p.respondeu ? '<span class="st st-aberto">falta</span>'
           : p.pelo_lider ? '<span class="sub-txt">não vai servir</span>'
-          : `<span class="st st-ok">✓ ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`);
+          : `<span class="st st-ok">${ic('check')} ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`);
         const desenhar = () => {
           document.getElementById('ac-filtros').innerHTML =
             `<button class="pilula ${filtro === 'faltam' ? 'ativa' : ''}" data-f="faltam">Faltam · ${faltamL.length}</button>
              <button class="pilula ${filtro === 'ja' ? 'ativa' : ''}" data-f="ja">Já escolheram · ${jaL.length}</button>
-             ${bloqL.length ? `<button class="pilula ${filtro === 'bloq' ? 'ativa' : ''}" data-f="bloq">🔒 Bloqueados · ${bloqL.length}</button>` : ''}`;
+             ${bloqL.length ? `<button class="pilula ${filtro === 'bloq' ? 'ativa' : ''}" data-f="bloq">${ic('cadeado')} Bloqueados · ${bloqL.length}</button>` : ''}`;
           const arr = (filtro === 'faltam' ? faltamL : filtro === 'bloq' ? bloqL : jaL).slice().sort((a, b) => nomeBonito(a.nome).localeCompare(nomeBonito(b.nome), 'pt-BR'));
           lista.innerHTML = arr.length ? arr.map((p) => `<button class="mm-item" data-p="${p.id}">
               <span class="mm-av" style="--cor:${esc((p.ministerios[0] || {}).cor || '#888')}">${esc(ini(p.nome))}</span>
               <span class="mm-txt"><b>${esc(nomeBonito(p.nome))}</b><small>${p.ministerios.map((mi) => esc(mi.nome)).join(' · ')}${p.cadastro_pendente ? ' · cadastro pendente' : ''}</small></span>
-              ${status(p)}<span class="mm-seta">›</span></button>`).join('')
-            : `<p class="vazio">${filtro === 'faltam' ? '🎉 Todos já escolheram as datas.' : filtro === 'bloq' ? 'Ninguém bloqueado.' : 'Ninguém escolheu ainda.'}</p>`;
+              ${status(p)}<span class="mm-seta">${ic('chevron')}</span></button>`).join('')
+            : `<p class="vazio">${filtro === 'faltam' ? ic('festa') + ' Todos já escolheram as datas.' : filtro === 'bloq' ? 'Ninguém bloqueado.' : 'Ninguém escolheu ainda.'}</p>`;
           document.querySelectorAll('#ac-filtros [data-f]').forEach((b) => b.addEventListener('click', () => { filtro = b.dataset.f; desenhar(); }));
           lista.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => opcoesPessoa(d.pessoas.find((x) => String(x.id) === b.dataset.p))));
         };
@@ -1204,15 +1204,15 @@
       function opcoesPessoa(p) {
         const nome = nomeBonito(p.nome);
         const fmt = (k) => { const dt = new Date(k.slice(0, 10) + 'T12:00'); return `${DIAS[dt.getDay()]} ${dt.getDate()}${k.length > 10 ? ' · ' + k.slice(11) : ''}`; };
-        const item = (acao, ic, tx, sub) => `<button class="op-item" data-op="${acao}"><span class="op-ic">${ic}</span><span class="op-tx"><b>${tx}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="mm-seta">›</span></button>`;
+        const item = (acao, icn, tx, sub) => `<button class="op-item" data-op="${acao}"><span class="op-ic">${icn}</span><span class="op-tx"><b>${tx}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="mm-seta">${ic('chevron')}</span></button>`;
         const bq = p.bloqueio;
-        const corpo = (bq ? `<div class="bloq-box">🔒 <b>Bloqueado das escalas</b> de ${dataBR(bq.de)} até ${dataBR(bq.ate)}${bq.motivo ? `<div class="sub-txt">Motivo: ${esc(bq.motivo)}</div>` : ''}${bq.por ? `<div class="sub-txt">por ${esc(bq.por)}</div>` : ''}</div>` : '')
+        const corpo = (bq ? `<div class="bloq-box">${ic('cadeado')} <b>Bloqueado das escalas</b> de ${dataBR(bq.de)} até ${dataBR(bq.ate)}${bq.motivo ? `<div class="sub-txt">Motivo: ${esc(bq.motivo)}</div>` : ''}${bq.por ? `<div class="sub-txt">por ${esc(bq.por)}</div>` : ''}</div>` : '')
           + (p.bloqueado_mes ? '' : !p.respondeu ? '<p class="desc" style="margin-top:0">Ainda não escolheu as datas.</p>'
             : p.pelo_lider ? '<p class="desc" style="margin-top:0">Marcado que não vai servir neste mês.</p>'
             : `<p class="desc" style="margin-top:0">Pode servir em:</p><div class="esc-chips" style="margin-bottom:12px">${p.datas.map((k) => `<span class="chip-pessoa">${fmt(k)}</span>`).join('')}</div>`)
-          + (!p.respondeu && !p.bloqueado_mes ? item('lembrar', '💬', 'Lembrar pelo WhatsApp', 'manda o link pra escolher as datas') + item('semdias', '🚫', 'Não vai servir este mês', 'conta como respondido') : '')
-          + (bq ? item('editbloq', '✏️', 'Mudar o período do bloqueio', '') + item('desbloq', '🔓', 'Desbloquear', 'volta a poder ser escalado')
-                : item('bloq', '🔒', 'Bloquear por um período', 'ex.: disciplina · fica fora das escalas'));
+          + (!p.respondeu && !p.bloqueado_mes ? item('lembrar', ic('whatsapp'), 'Lembrar pelo WhatsApp', 'manda o link pra escolher as datas') + item('semdias', ic('proibido'), 'Não vai servir este mês', 'conta como respondido') : '')
+          + (bq ? item('editbloq', ic('editar'), 'Mudar o período do bloqueio', '') + item('desbloq', ic('cadeado_aberto'), 'Desbloquear', 'volta a poder ser escalado')
+                : item('bloq', ic('cadeado'), 'Bloquear por um período', 'ex.: disciplina · fica fora das escalas'));
         const m = abrirModal(nome, corpo);
         const bt = (op) => m.el.querySelector(`[data-op="${op}"]`);
         if (bt('lembrar')) bt('lembrar').addEventListener('click', async () => {
@@ -1230,7 +1230,7 @@
             <div class="linha"><label>De<input type="date" id="fb-de" value="${esc(bq ? bq.de : hoje)}" required></label>
               <label>Até<input type="date" id="fb-ate" value="${esc(bq ? bq.ate : '')}" required></label></div>
             <label>Motivo (opcional)<input type="text" id="fb-mot" maxlength="200" value="${esc(bq ? bq.motivo || '' : '')}" placeholder="só líderes e pastor veem"></label>
-            <button type="submit">🔒 Bloquear</button><p id="fb-msg" class="erro"></p></form>`);
+            <button type="submit">${ic('cadeado')} Bloquear</button><p id="fb-msg" class="erro"></p></form>`);
           f.el.querySelector('#fb').addEventListener('submit', async (ev) => {
             ev.preventDefault();
             const r = await api('escalas/membros/' + p.id + '/bloqueio', { method: 'PUT', body: JSON.stringify({
@@ -1293,13 +1293,13 @@
       <div class="mm-acesso">
         <div><b>Link de acesso</b><span class="sub-txt">Um só para todos: entram com o telefone e a senha.</span></div>
         <div class="linha">
-          <button id="mm-copiar" class="ghost pequeno">📋 Copiar</button>
-          <a class="botao ghost pequeno" href="https://wa.me/?text=${encodeURIComponent(msgAcesso)}" target="_blank" style="text-decoration:none">💬 WhatsApp</a>
+          <button id="mm-copiar" class="ghost pequeno">${ic('copiar')} Copiar</button>
+          <a class="botao ghost pequeno" href="https://wa.me/?text=${encodeURIComponent(msgAcesso)}" target="_blank" style="text-decoration:none">${ic('whatsapp')} WhatsApp</a>
         </div>
       </div>
     </div>`;
     document.getElementById('mm-copiar').addEventListener('click', async (ev) => {
-      try { await navigator.clipboard.writeText(msgAcesso); ev.target.textContent = '✓ Copiada'; } catch (e) { prompt('Copie a mensagem:', msgAcesso); }
+      try { await navigator.clipboard.writeText(msgAcesso); ev.target.innerHTML = ic('check') + ' Copiada'; } catch (e) { prompt('Copie a mensagem:', msgAcesso); }
     });
     const membros = (await getJSON('escalas/membros'))
       .map((m) => ({ ...m, nome: nomeBonito(m.nome) }))
@@ -1318,11 +1318,11 @@
     const linha = (m, mi) => {
       const fun = m.funcoes.filter((f) => f.ministerio_id === mi.id).map((f) => f.nome);
       const ehLider = m.ministerios.some((x) => x.id === mi.id && x.lider);
-      const sub = [ehLider ? '★ Líder' : '', ...fun].filter(Boolean).join(' · ') || 'Sem função definida';
+      const sub = [ehLider ? 'Líder' : '', ...fun].filter(Boolean).join(' · ') || 'Sem função definida';
       return `<button class="mm-item" data-id="${m.id}">
         <span class="mm-av" style="--cor:${esc(mi.cor)}">${esc(iniciais(m.nome).toUpperCase())}</span>
         <span class="mm-txt"><b>${esc(m.nome)}</b><small>${esc(sub)}${m.cadastro_pendente ? ' · cadastro pendente' : ''}</small></span>
-        <span class="mm-seta">›</span></button>`;
+        <span class="mm-seta">${ic('chevron')}</span></button>`;
     };
     const desenhar = () => {
       const f = (document.getElementById('mm-busca').value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -1357,8 +1357,8 @@
     abrirModal(esc(m.nome), `
       <div class="mm-ficha">
         <div class="mm-campo"><span>Telefone</span><b>${m.telefone ? `<a href="https://wa.me/55${fone}" target="_blank">${esc(m.telefone)}</a>` : '—'}</b></div>
-        <div class="mm-campo"><span>Acesso ao sistema</span><b>${m.tem_acesso ? '✓ tem acesso' : '<span class="sub-txt">sem acesso</span>'}</b></div>
-        <div class="mm-campo"><span>Ministérios</span><div>${m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${mi.lider ? '★ ' : ''}${esc(mi.nome)}</span>`).join(' ') || '—'}</div></div>
+        <div class="mm-campo"><span>Acesso ao sistema</span><b>${m.tem_acesso ? ic('check') + ' tem acesso' : '<span class="sub-txt">sem acesso</span>'}</b></div>
+        <div class="mm-campo"><span>Ministérios</span><div>${m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${mi.lider ? ic('lider') + ' ' : ''}${esc(mi.nome)}</span>`).join(' ') || '—'}</div></div>
         <div class="mm-campo"><span>Funções</span><b>${m.funcoes.length ? esc(m.funcoes.map((f) => f.nome).join(', ')) : '—'}</b></div>
         <div class="mm-campo mm-col"><span>Próximas escalas</span>${m.proximas.length
           ? m.proximas.slice(0, 6).map((p) => `<div class="prox-linha"><span class="min-dot" style="background:${esc(p.cor)}"></span> ${dataBR(p.data)}${p.hora ? ' ' + p.hora : ''} — ${esc(p.titulo)} <span class="sub-txt">(${esc(p.ministerio)})</span></div>`).join('')
@@ -1381,13 +1381,13 @@
       <p class="desc">${descricao || `Envie este link para ${esc(nome.split(' ')[0])} marcar os dias em que pode servir. Ele é fixo: pode reenviar todo mês.`}</p>
       <div class="lk-linha"><input type="text" id="lk-url" value="${esc(url)}" readonly onclick="this.select()"></div>
       <div class="linha" style="margin-top:10px">
-        <button id="lk-copiar" class="pequeno">📋 Copiar link</button>
-        <a class="botao pequeno" href="${zap}" target="_blank" style="text-decoration:none">💬 Enviar no WhatsApp</a>
+        <button id="lk-copiar" class="pequeno">${ic('copiar')} Copiar link</button>
+        <a class="botao pequeno" href="${zap}" target="_blank" style="text-decoration:none">${ic('whatsapp')} Enviar no WhatsApp</a>
       </div>
       <p id="lk-msg" class="sub-txt"></p>`);
     document.getElementById('lk-copiar').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(url); } catch (e) { document.getElementById('lk-url').select(); document.execCommand('copy'); }
-      document.getElementById('lk-msg').textContent = '✓ Link copiado!';
+      document.getElementById('lk-msg').innerHTML = ic('check') + ' Link copiado!';
     });
   }
 
@@ -1400,9 +1400,9 @@
     app.innerHTML = `
     <div class="painel">
       <div class="toolbar toolbar-mes">
-        <button class="pequeno" id="c-ant">‹</button>
+        <button class="pequeno" id="c-ant">${ic('chevron_esq')}</button>
         <b id="c-lbl" class="cal-titulo"></b>
-        <button class="pequeno" id="c-prox">›</button>
+        <button class="pequeno" id="c-prox">${ic('chevron')}</button>
         <span id="c-status" class="cal-status"></span>
         <button class="pequeno" id="c-hoje" style="margin-left:auto">Hoje</button>
       </div>
@@ -1521,8 +1521,8 @@
     }
 
     // nome do escalado com a presença: ✓ confirmou · ✕ não vai · sem marca = ainda não respondeu
-    const chipPresenca = (s) => `<span class="chip-pessoa pr-${s.presenca || 'pend'}" title="${s.presenca === 'confirmado' ? 'Confirmou presença' : s.presenca === 'nao_vai' ? 'Avisou que não vai' + (s.motivo ? ': ' + esc(s.motivo) : '') : 'Ainda não confirmou'}">${s.presenca === 'confirmado' ? '✓ ' : s.presenca === 'nao_vai' ? '✕ ' : ''}${esc(nomeBonito(s.membro))}</span>${s.presenca === 'nao_vai' && s.motivo ? `<span class="pr-motivo">"${esc(s.motivo)}"</span>` : ''}`;
-    const legendaPresenca = '<p class="pr-legenda"><span class="pr-confirmado">✓ confirmou</span> <span class="pr-nao_vai">✕ não vai</span> <span>sem marca: ainda não respondeu</span></p>';
+    const chipPresenca = (s) => `<span class="chip-pessoa pr-${s.presenca || 'pend'}" title="${s.presenca === 'confirmado' ? 'Confirmou presença' : s.presenca === 'nao_vai' ? 'Avisou que não vai' + (s.motivo ? ': ' + esc(s.motivo) : '') : 'Ainda não confirmou'}">${s.presenca === 'confirmado' ? ic('check') + ' ' : s.presenca === 'nao_vai' ? ic('fechar') + ' ' : ''}${esc(nomeBonito(s.membro))}</span>${s.presenca === 'nao_vai' && s.motivo ? `<span class="pr-motivo">"${esc(s.motivo)}"</span>` : ''}`;
+    const legendaPresenca = '<p class="pr-legenda"><span class="pr-confirmado">' + ic('check') + ' confirmou</span> <span class="pr-nao_vai">' + ic('fechar') + ' não vai</span> <span>sem marca: ainda não respondeu</span></p>';
     function verMinisterio(e, nome) {
       const lista = e.escalados.filter((s) => s.ministerio === nome);
       abrirModal(esc(nome) + ' — ' + dataBR(e.data), `
@@ -1545,7 +1545,7 @@
           <button id="ver-montar">Montar escala</button>
           ${T ? `<button id="ver-config" class="ghost">Configurar ministérios</button>
           <span style="flex:1"></span>
-          <button id="ver-excluir" class="acao-link acao-del">${e.fixo_id ? '✕ Excluir só este dia' : '✕ Excluir evento'}</button>` : ''}
+          <button id="ver-excluir" class="acao-link acao-del">${ic('excluir')} ${e.fixo_id ? 'Excluir só este dia' : 'Excluir evento'}</button>` : ''}
         </div>`;
       const { fechar } = abrirModal(esc(e.titulo), corpo);
       if (T) document.getElementById('ver-config').addEventListener('click', () => {

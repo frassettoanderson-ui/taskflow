@@ -9,7 +9,7 @@
   function icone() {
     var claro = document.documentElement.getAttribute('data-tema') === 'claro';
     document.querySelectorAll('[data-trocar-tema]').forEach(function (b) {
-      b.textContent = claro ? '☾' : '☀';
+      if (window.ic) b.innerHTML = window.ic(claro ? 'lua' : 'sol'); else b.textContent = claro ? '☾' : '☀';
       b.title = claro ? 'Usar tema escuro' : 'Usar tema claro';
       b.setAttribute('aria-label', b.title);
     });

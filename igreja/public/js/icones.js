@@ -1,0 +1,67 @@
+// Ícones Abarim — família própria (24×24, traço 1.6, currentColor)
+window.IC = {
+  relatorio: '<rect x="5" y="3.5" width="14" height="17" rx="2.6"/><path d="M9 16.5v-3m3 3v-6m3 6v-4.5"/>',
+  perfil: '<circle cx="12" cy="8.2" r="3.6"/><path d="M5.2 20v-1.2a5.6 5.6 0 0 1 5.6-5.6h2.4a5.6 5.6 0 0 1 5.6 5.6V20"/>',
+  chevron: '<path d="m9.5 6 6 6-6 6"/>',
+  chevron_esq: '<path d="m14.5 6-6 6 6 6"/>',
+  pontos: '<circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.1" fill="currentColor" stroke="none"/>',
+  inicio: '<path d="M3.5 11.1 10.8 4.7a1.8 1.8 0 0 1 2.4 0l7.3 6.4M5.5 12.1v6.4a2 2 0 0 0 2 2h1.8v-4.1a2.7 2.7 0 0 1 5.4 0v4.1h1.8a2 2 0 0 0 2-2v-6.4"/>',
+  escalas: '<rect x="3.5" y="5.7" width="17" height="14.8" rx="2.8"/><path d="M8 3.5v4.1m8-4.1v4.1M3.5 10.4h17m-12 4.9h1.7m3.1 1.2 1.3 1.2 2.1-2.7"/>',
+  pessoas: '<circle cx="9" cy="7.7" r="3.2"/><path d="M3.5 19.7v-1.5a5.5 5.5 0 0 1 11 0v1.5m1.6-14.8a2.8 2.8 0 0 1 0 5.6m1 2.8a4.9 4.9 0 0 1 3.4 4.7v1.1"/>',
+  mais: '<path d="M4.2 6.4h15.6M4.2 12h11.7M4.2 17.6h8.3"/>',
+  dashboard: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9.5h16M10 9.5V20"/><circle cx="7.3" cy="6.8" r=".7" fill="currentColor" stroke="none"/>',
+  financeiro: '<circle cx="12" cy="12" r="8.6"/><path d="M14.7 8.6a4.6 4.6 0 0 0-2.7-.8c-1.5 0-2.7.8-2.7 2s1.2 1.8 2.7 2.2 2.7 1 2.7 2.2-1.2 2-2.7 2a4.8 4.8 0 0 1-2.9-.9M12 6.5v1.2m0 8.6v1.2"/>',
+  entrada: '<path d="M3.8 14.8v2.6a2.8 2.8 0 0 0 2.8 2.8h10.8a2.8 2.8 0 0 0 2.8-2.8v-2.6M12 3.8v10.8m-4-4.1 3.3 3.5a1 1 0 0 0 1.4 0l3.3-3.5"/>',
+  saida: '<path d="M3.8 14.8v2.6a2.8 2.8 0 0 0 2.8 2.8h10.8a2.8 2.8 0 0 0 2.8-2.8v-2.6M12 14.6V4m-4 4 3.3-3.5a1 1 0 0 1 1.4 0L16 8"/>',
+  banco: '<path d="M3.5 9.5 11.1 4a1.5 1.5 0 0 1 1.8 0l7.6 5.5zM6.7 12.6v4.6m5.3-4.6v4.6m5.3-4.6v4.6M4.3 20.3h15.4"/>',
+  cofrinho: '<rect x="3.8" y="8.5" width="16.4" height="11.2" rx="3"/><path d="M8.9 12.2h6.2M9.5 5.4a2.5 2.5 0 0 1 5 0"/><circle cx="12" cy="16.4" r=".8" fill="currentColor" stroke="none"/>',
+  membresia: '<circle cx="8.6" cy="7.3" r="3.2"/><path d="M3.3 19.6v-1.3a5.3 5.3 0 0 1 7.8-4.7m5.8 6.5c-1.1-.9-4.2-2.9-4.2-5.1a2.2 2.2 0 0 1 4.2-.9 2.2 2.2 0 0 1 4.2.9c0 2.2-3.1 4.2-4.2 5.1Z"/>',
+  calendario: '<rect x="3.5" y="5.7" width="17" height="14.8" rx="2.8"/><path d="M8 3.5v4.1m8-4.1v4.1M3.5 10.4h17"/><circle cx="12" cy="15.5" r="1.1" fill="currentColor" stroke="none"/>',
+  config: '<path d="M10.2 4h3.6l.5 2.2 1.9 1 2.2-.6 1.8 3.1-1.6 1.6v2.1l1.6 1.6-1.8 3.1-2.2-.6-1.9 1-.5 2.2h-3.6l-.5-2.2-1.9-1-2.2.6-1.8-3.1 1.6-1.6v-2.1L3.8 9.7l1.8-3.1 2.2.6 1.9-1z"/><circle cx="12" cy="12.35" r="2.6"/>',
+  estrela: '<path d="M11.4 4.2q.6-1.2 1.2 0l2.2 4.6 5 .7q1.3.2.4 1.1l-3.7 3.5.9 5q.2 1.3-1 .7L12 17.4l-4.4 2.4q-1.2.6-1-.7l.9-5-3.7-3.5q-.9-.9.4-1.1l5-.7z"/>',
+  lider: '<path d="m6.4 16.5-2-8.4 4.2 2.3L12 5.2l3.4 5.2 4.2-2.3-2 8.4zm1.2 3.1h8.8"/><circle cx="12" cy="13.2" r=".8" fill="currentColor" stroke="none"/>',
+  whatsapp: '<path d="M8 17.7 4.4 20l.8-4a6.7 6.7 0 0 1-1.7-4.6c0-4.1 3.5-6.9 8.5-6.9s8.5 2.8 8.5 6.9-3.5 6.9-8.5 6.9a12.7 12.7 0 0 1-4-.6ZM7.9 10.2h8.2m-8.2 3h5.5"/>',
+  proibido: '<circle cx="12" cy="12" r="8.4"/><path d="m8 16 8-8"/>',
+  cadeado: '<rect x="5.2" y="10.5" width="13.6" height="10" rx="2.6"/><path d="M8.1 10.5V7.4a3.9 3.9 0 1 1 7.8 0v3.1"/><circle cx="12" cy="15.6" r="1" fill="currentColor" stroke="none"/>',
+  cadeado_aberto: '<rect x="5.2" y="10.5" width="13.6" height="10" rx="2.6"/><path d="M8.1 10.5V7.4a3.9 3.9 0 0 1 7.8 0"/><circle cx="12" cy="15.6" r="1" fill="currentColor" stroke="none"/>',
+  grupo: '<circle cx="12" cy="7.8" r="2.8"/><path d="M7.9 19.6v-1.8a4.1 4.1 0 0 1 8.2 0v1.8M6.2 6.5a2.4 2.4 0 0 0 0 4.7m11.6-4.7a2.4 2.4 0 0 1 0 4.7M2.9 17.9v-.8a3.8 3.8 0 0 1 2.7-3.6m15.5 4.4v-.8a3.8 3.8 0 0 0-2.7-3.6"/>',
+  funcoes: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 4v5.8a2.2 2.2 0 1 1 0 4.4V20"/>',
+  bandas: '<path d="M11 9.3c-1.8-.8-3.2-.2-3.8 1.5-.4 1.1-.9 1.6-2.1 2.1-2.2.9-2 3.7 0 5.7s4.8 2.2 5.7 0c.5-1.2 1-1.7 2.1-2.1 1.7-.6 2.3-2 1.5-3.8m-2.7-.4 5.5-5.5m-.8-1.6L18.6 3l2.4 2.4-2.2 2.2zM6.8 15.7l1.5 1.5"/><circle cx="10.1" cy="13.9" r=".9" fill="currentColor" stroke="none"/>',
+  checklist: '<path d="M8.8 5.7H7a2.5 2.5 0 0 0-2.5 2.5V18A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V8.2A2.5 2.5 0 0 0 17 5.7h-1.8m-6 8 .9.9a1.2 1.2 0 0 0 1.7 0l3.1-3.1"/><rect x="8.8" y="3.5" width="6.4" height="4.2" rx="1.7"/>',
+  editar: '<path d="m4.1 19.9 1.1-4.8L15.6 4.7a2.6 2.6 0 0 1 3.7 3.7L8.9 18.8zM13.9 6.4l3.7 3.7M5.2 15.1l3.7 3.7m3.9 1.1h7.1"/>',
+  excluir: '<path d="M4.3 7.2h15.4m-10.5 0V5.6a1.9 1.9 0 0 1 1.9-1.9h1.8a1.9 1.9 0 0 1 1.9 1.9v1.6m-8.9 0 .8 10.4a2.9 2.9 0 0 0 2.9 2.7h4.8a2.9 2.9 0 0 0 2.9-2.7l.8-10.4m-7.9 3.7v5.5m3.6-5.5v5.5"/>',
+  check: '<path d="m5 12.4 3.6 3.7a1.6 1.6 0 0 0 2.3 0L19 7.5"/>',
+  fechar: '<path d="m6.5 6.5 11 11m0-11-11 11"/>',
+  troca: '<path d="M4.1 8.2h15.8m-3.6-3.6 3.6 3.6-3.6 3.6m3.6 4H4.1m3.6-3.6-3.6 3.6 3.6 3.6"/>',
+  voltar: '<path d="M19.8 12H5m5.4-5.8-5.2 5a1.1 1.1 0 0 0 0 1.6l5.2 5"/>',
+  avancar: '<path d="M4.2 12H19m-5.4-5.8 5.2 5a1.1 1.1 0 0 1 0 1.6l-5.2 5"/>',
+  link: '<path d="m10.4 7.5 2.5-2.5a4.3 4.3 0 0 1 6.1 6.1l-2.5 2.5m-2.9 2.9L11.1 19A4.3 4.3 0 0 1 5 12.9l2.5-2.5m1.3 4.8 6.4-6.4"/>',
+  alianca: '<circle cx="9" cy="13.3" r="5.4"/><path d="M13.1 9.8c3.8-2.4 7.4.1 7.4 3.6s-3.7 6.3-7.4 3.4m1.5-10.6 1.2-1.4h2l1.2 1.4-2.2 2.6z"/>',
+  raio: '<path d="M13.2 3.4 5.6 13a.55.55 0 0 0 .4.9h5.1l-.9 6.7 8.2-9.8a.55.55 0 0 0-.4-.9h-5.2z"/>',
+  festa: '<path d="m3.7 20.3 3.5-10.1 6.6 6.6zM5 16.6l2.4 2.4m4.2-8.6c0-2.4 2.5-2.3 2.5-4.6m.4 7.4c1.3-1.7 3.3-1.9 5-1.3m-2.4-3.2 2.2-2.6"/><circle cx="9.2" cy="5.1" r=".85" fill="currentColor" stroke="none"/><circle cx="18.4" cy="16.3" r=".85" fill="currentColor" stroke="none"/>',
+  bolo: '<path d="M3.5 20.2h17M5.2 20.2v-6a2.6 2.6 0 0 1 2.6-2.6h8.4a2.6 2.6 0 0 1 2.6 2.6v6M12 11.6V8.7m0-2.7.7-2m-7.5 11c1.7 0 1.7 1.3 3.4 1.3s1.7-1.3 3.4-1.3 1.7 1.3 3.4 1.3 1.7-1.3 3.4-1.3"/>',
+  relogio: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.4v3.7a1.6 1.6 0 0 0 .7 1.3l2.7 1.9"/>',
+  ampulheta: '<path d="M5.4 3.8h13.2M5.4 20.2h13.2M7 3.8v2.9c0 2.4 1.5 3.4 3.3 4.5a.9.9 0 0 1 0 1.6C8.5 13.9 7 14.9 7 17.3v2.9m10-16.4v2.9c0 2.4-1.5 3.4-3.3 4.5a.9.9 0 0 0 0 1.6c1.8 1.1 3.3 2.1 3.3 4.5v2.9m-6.8-3a2 2 0 0 1 3.6 0"/>',
+  sino: '<path d="M12 5.5a4.5 4.5 0 0 1 4.5 4.5v1.4c0 2.3 1.3 3.5 2.6 5.1H4.9c1.3-1.6 2.6-2.8 2.6-5.1V10A4.5 4.5 0 0 1 12 5.5zm0 0V3.8m-2 15.5a2.3 2.3 0 0 0 4 0"/>',
+  visitante: '<circle cx="8.8" cy="7.6" r="3.2"/><path d="M3.4 19.6v-1.4a5.4 5.4 0 0 1 9.7-3.3m4.7-3.6v6.6m-3.3-3.3h6.6"/>',
+  chave: '<path d="M14.8 11.6a4.4 4.4 0 1 0-3.5-3.5l-7.4 7.4v4.3H7l1.7-1.7v-1.7h1.7z"/><circle cx="16.7" cy="6.3" r=".9" fill="currentColor" stroke="none"/>',
+  sol: '<circle cx="12" cy="12" r="4.1"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/>',
+  lua: '<path d="M19.9 14.3a8.2 8.2 0 1 1-10.2-10.2 7.2 7.2 0 0 0 10.2 10.2Z"/><circle cx="17.3" cy="6.5" r=".85" fill="currentColor" stroke="none"/>',
+  alerta: '<path d="M10.6 5.2a1.6 1.6 0 0 1 2.8 0l7 12.4a1.6 1.6 0 0 1-1.4 2.4H5a1.6 1.6 0 0 1-1.4-2.4zM12 9.6V13"/><circle cx="12" cy="16.5" r=".9" fill="currentColor" stroke="none"/>',
+  repetir: '<path d="M19.5 10.4A7.8 7.8 0 1 0 19 16m.6-10.7v5.2h-5.2"/>',
+  desfazer: '<path d="m9.2 4.7-5 4.7 5 4.7m-4.7-4.7h9.3a5.5 5.5 0 0 1 0 11h-2.3"/>',
+  copiar: '<rect x="8.5" y="7.5" width="11.7" height="13" rx="2.5"/><path d="M5.5 16.1a2.3 2.3 0 0 1-1.7-2.2V6a2.5 2.5 0 0 1 2.5-2.5h6.8a2.4 2.4 0 0 1 2.2 1.4m-3.4 7.4h4.9m-4.9 3.5h3.1"/>',
+  igreja: '<path d="M3.4 20.4h17.2M5 20.4v-6.8l7-5.3 7 5.3v6.8m-9.5 0v-4.1a2.5 2.5 0 0 1 5 0v4.1M12 3.1v5.2M9.7 5.3h4.6"/>',
+  biblia: '<path d="M12 7.3C9.8 5 6.8 4.6 3.5 5.6v12.7c3.3-1 6.3-.6 8.5 1.7 2.2-2.3 5.2-2.7 8.5-1.7V5.6C17.2 4.6 14.2 5 12 7.3V20m-5.5-9.4a6 6 0 0 1 2.4.5m6.2 0a6 6 0 0 1 2.4-.5"/>',
+  maos: '<path d="M12 5.1c0-1.6-2.2-1.8-2.6-.3l-2.2 7.5c-.4 1.5-1.2 2.3-2.5 3.1l-1 .6 2.5 4.4 3.8-2.1c1.3-.7 2-1.8 2-3.3Zm0 0c0-1.6 2.2-1.8 2.6-.3l2.2 7.5c.4 1.5 1.2 2.3 2.5 3.1l1 .6-2.5 4.4-3.8-2.1c-1.3-.7-2-1.8-2-3.3"/>',
+  cadastro: '<rect x="3.6" y="5.2" width="16.8" height="13.6" rx="2.7"/><circle cx="8.9" cy="10.1" r="1.55"/><path d="M6.4 15.4a2.5 2.5 0 0 1 5 0m3.1-4.9h2.8m-2.8 3.4h1.8"/>',
+  sair: '<path d="M13.3 8.2V5.9A2.4 2.4 0 0 0 10.9 3.5H6a2.4 2.4 0 0 0-2.4 2.4v12.2A2.4 2.4 0 0 0 6 20.5h4.9a2.4 2.4 0 0 0 2.4-2.4v-2.3M8.7 12h11.7m-4-4 4 4-4 4"/>'
+};
+window.ic = (n, cls) => `<svg class="ic-svg ${cls||''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${window.IC[n]||''}</svg>`;
+
+// HTML estático: <span data-ic="nome"></span> vira o ícone
+(function () {
+  function preencher(raiz) { (raiz || document).querySelectorAll('[data-ic]').forEach(function (el) { if (!el.firstElementChild) el.innerHTML = window.ic(el.dataset.ic); }); }
+  window.preencherIcones = preencher;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { preencher(); }); else preencher();
+})();
