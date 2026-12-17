@@ -1056,3 +1056,34 @@ html[data-tema="claro"] .ev-data{ color:color-mix(in srgb, var(--cor) 65%, #000)
 .st-bloq{ background:color-mix(in srgb, var(--vermelho, #f87171) 15%, transparent); color:var(--text); }
 .bloq-box{ padding:12px 14px; margin-bottom:12px; border-radius:12px; border:1px solid color-mix(in srgb, var(--vermelho, #f87171) 45%, transparent);
   background:color-mix(in srgb, var(--vermelho, #f87171) 10%, transparent); line-height:1.45; }
+
+/* ═══ Modo culto: checklist compartilhado ═══ */
+.cu-card{ padding:16px; margin-bottom:16px; border-radius:16px; background:var(--surface); border:1px solid var(--border); border-top:3px solid var(--cor); }
+.cu-topo{ display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+.cu-topo h2{ margin:2px 0 4px; font-size:1.15rem; }
+.cu-ao{ font-size:.75rem; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--amarelo); }
+.cu-min{ display:flex; align-items:center; gap:6px; font-size:.85rem; color:var(--muted); }
+.cu-min i{ width:8px; height:8px; border-radius:50%; background:var(--cor); }
+.cu-pct{ text-align:right; }
+.cu-pct b{ display:block; font-size:1.4rem; line-height:1; }
+.cu-pct small{ font-size:.75rem; color:var(--muted); }
+.cu-card .ac-barra{ margin:12px 0 4px; }
+.cu-momento{ margin:18px 0 2px; font-size:.95rem; }
+.cu-resp{ margin:0 0 8px; font-size:.8rem; color:var(--muted); }
+.cu-grupo{ margin-top:10px; }
+.cu-gtit{ display:flex; justify-content:space-between; font-size:.85rem; padding:4px 0; color:var(--accent-2); }
+.cu-gtit span{ color:var(--muted); }
+.cu-item{ display:flex; align-items:center; gap:12px; width:100%; padding:11px 12px; margin-top:6px; border-radius:12px; text-align:left;
+  background:var(--surface-2); border:1px solid var(--border); color:var(--text); font:inherit; font-size:.92rem; line-height:1.3; cursor:pointer; box-shadow:none; }
+.cu-item:hover{ background:var(--surface-3); transform:none; box-shadow:none; }
+.cu-box{ flex:0 0 24px; height:24px; border-radius:7px; border:2px solid var(--border-2); display:grid; place-items:center; font-weight:800; font-size:.85rem; }
+.cu-tx{ flex:1; }
+.cu-item small{ flex:0 0 auto; font-size:.72rem; color:var(--verde); }
+.cu-item.ok{ background:var(--verde-bg); border-color:rgba(74,222,128,.3); }
+.cu-item.ok .cu-box{ background:var(--verde); border-color:var(--verde); color:#06210f; }
+.cu-item.ok .cu-tx{ color:var(--muted); text-decoration:line-through; }
+.cu-eq{ margin:14px 0 0; font-size:.78rem; color:var(--muted); }
+.cu-eq span{ opacity:.8; }
+.ck-mom{ margin:14px 0 6px; font-size:.9rem; }
+.ck-g{ margin-bottom:8px; }
+.cu-banner{ width:100%; text-align:left; border:0; font:inherit; cursor:pointer; }

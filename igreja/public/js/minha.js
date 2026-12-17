@@ -103,6 +103,14 @@
         <span class="mm-seta">›</span>
       </a>`).join('');
 
+    const cultos = await api('minha/culto').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    const cultoAgora = cultos.map((c) => {
+      const its = c.grupos.flatMap((g) => g.itens), f = its.filter((i) => i.feito_por).length;
+      return `<button class="btn-datas cu-banner" data-ir-culto>
+        <span class="btn-datas-ic">✓</span>
+        <span><b>${c.antes ? 'Hoje às ' + esc(String(c.hora).slice(0, 5)) : 'Culto em andamento'} · ${esc(c.ministerio)}</b><small>Checklist: ${f} de ${its.length} feitos. Toque para abrir.</small></span>
+        <span class="mm-seta">›</span></button>`;
+    }).join('');
     const [prox, ...depois] = d.escalas;
     const nOfertas = d.trocas_para_mim.length;
     app.innerHTML = `
@@ -110,6 +118,7 @@
         <h2>Olá, ${esc(primeiroNome)}!</h2>
         <div class="mi-chips">${d.ministerios.map((m) => `<span class="mi-chip" style="--cor:${COR(m.cor)}">${m.lider ? '★ ' : ''}${esc(m.nome)}</span>`).join('') || '<span class="desc">Você ainda não está em nenhum ministério.</span>'}</div>
       </div>
+      ${cultoAgora}
       ${avisos}
       ${nOfertas ? `<button class="mi-aviso troca" data-ir-trocas><span class="mi-aviso-ic">⇄</span><span><b>${nOfertas === 1 ? '1 pessoa precisa' : nOfertas + ' pessoas precisam'} de troca</b><br>Veja se você pode assumir.</span></button>` : ''}
       <h3 class="mi-secao">Seu próximo evento</h3>
@@ -118,8 +127,79 @@
 
     const it = app.querySelector('[data-ir-trocas]');
     if (it) it.addEventListener('click', () => navegar('minha-trocas'));
+    app.querySelectorAll('[data-ir-culto]').forEach((x) => x.addEventListener('click', () => navegar('culto')));
     ligarAcoes(d, VIEWS.minha);
   };
+
+  // ─── Modo culto: checklist compartilhado (de 1h antes até o fim do culto) ───
+  const MOMENTOS = { chegada: 'Ao chegar na igreja', apos: 'Após o culto' };
+  let cultoTimer = null;
+  function htmlCulto(c) {
+    const itens = c.grupos.flatMap((g) => g.itens);
+    const feitos = itens.filter((i) => i.feito_por).length;
+    const pct = itens.length ? Math.round((feitos / itens.length) * 100) : 0;
+    let corpo = '';
+    ['chegada', 'apos'].forEach((mo) => {
+      const gs = c.grupos.filter((g) => g.momento === mo && g.itens.length);
+      if (!gs.length) return;
+      // responsáveis iguais em todos os grupos do momento: mostra uma vez, embaixo do título do momento
+      const resp = [...new Set(gs.map((g) => g.responsaveis || ''))];
+      const respUnico = resp.length === 1 && resp[0] ? resp[0] : '';
+      corpo += `<h3 class="cu-momento">${MOMENTOS[mo]}</h3>${respUnico ? `<p class="cu-resp">Responsáveis: ${esc(respUnico)}</p>` : ''}`;
+      gs.forEach((g) => {
+        const fe = g.itens.filter((i) => i.feito_por).length;
+        corpo += `<div class="cu-grupo"><div class="cu-gtit"><b>${esc(g.titulo)}</b><span>${fe}/${g.itens.length}</span></div>
+          ${!respUnico && g.responsaveis ? `<p class="cu-resp">${esc(g.responsaveis)}</p>` : ''}
+          ${g.itens.map((i) => `<button class="cu-item${i.feito_por ? ' ok' : ''}" data-ev="${c.evento_id}" data-item="${i.id}">
+            <span class="cu-box">${i.feito_por ? '✓' : ''}</span><span class="cu-tx">${esc(i.texto)}</span>
+            ${i.feito_por ? `<small>${esc(nomeCurto(i.feito_por))} · ${esc(i.feito_em)}</small>` : ''}</button>`).join('')}
+        </div>`;
+      });
+    });
+    const q = quando(c.data, c.hora);
+    return `<div class="cu-card" style="--cor:${COR(c.cor)}">
+      <div class="cu-topo"><div><span class="cu-ao">${c.antes ? 'Começa às ' + esc(q.hora) : 'Culto em andamento'}</span>
+        <h2>${esc(c.titulo)}</h2><span class="cu-min"><i></i>${esc(c.ministerio)} · você: ${esc(c.minha_funcao || '—')}</span></div>
+        <div class="cu-pct"><b>${pct}%</b><small>${feitos} de ${itens.length}</small></div></div>
+      <div class="es-barra ac-barra"><i style="width:${pct}%"></i></div>
+      ${corpo || '<p class="vazio">O líder ainda não montou o checklist deste ministério.</p>'}
+      ${c.equipe.length ? `<p class="cu-eq">Equipe: ${c.equipe.map((p) => esc(nomeCurto(p.nome)) + (p.funcao ? ` <span>(${esc(p.funcao)})</span>` : '')).join(', ')}</p>` : ''}
+    </div>`;
+  }
+  const nomeCurto = (n) => { const p = String(n || '').trim().split(/\s+/); const f = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); return p.length > 1 ? f(p[0]) + ' ' + f(p[p.length - 1]).charAt(0) + '.' : f(p[0] || ''); };
+
+  VIEWS.culto = async () => {
+    if (cultoTimer) clearInterval(cultoTimer);
+    titulo.textContent = 'Hoje no culto';
+    app.innerHTML = '<div id="cu-raiz"><div class="painel"><p class="vazio">Carregando...</p></div></div>';
+    const raiz = document.getElementById('cu-raiz');
+    let ocupado = false;
+    async function atualizar() {
+      if (!document.body.contains(raiz)) { clearInterval(cultoTimer); cultoTimer = null; return; }
+      if (ocupado) return;
+      const r = await api('minha/culto'); if (!r.ok) return;
+      const cultos = await r.json();
+      if (!document.body.contains(raiz) || ocupado) return;
+      raiz.innerHTML = cultos.length ? cultos.map(htmlCulto).join('')
+        : `<div class="painel"><p class="vazio">Nenhum culto seu agora. O checklist abre 1h antes do culto em que você está escalado.</p></div>
+           <button class="mi-aviso troca" data-voltar style="width:100%;text-align:left"><span class="mi-aviso-ic">←</span><span><b>Voltar ao início</b></span></button>`;
+      const v = raiz.querySelector('[data-voltar]'); if (v) v.addEventListener('click', () => navegar('minha'));
+      raiz.querySelectorAll('.cu-item').forEach((b) => b.addEventListener('click', async () => {
+        const feito = !b.classList.contains('ok');
+        b.classList.toggle('ok', feito);                       // resposta na hora; a lista se acerta no próximo ciclo
+        b.querySelector('.cu-box').textContent = feito ? '✓' : '';
+        const sm = b.querySelector('small'); if (sm && !feito) sm.remove();
+        ocupado = true;
+        try {
+          const r2 = await api(`minha/culto/${b.dataset.ev}/itens/${b.dataset.item}`, { method: 'POST', body: JSON.stringify({ feito }) });
+          if (!r2.ok) { const d2 = await r2.json().catch(() => ({})); alert(d2.erro || 'Não foi possível marcar.'); }
+        } finally { ocupado = false; atualizar(); }
+      }));
+    }
+    await atualizar();
+    cultoTimer = setInterval(atualizar, 5000);                 // o que os colegas marcam aparece em segundos
+  };
+  TITULOS.culto = 'Hoje no culto';
 
   // ─── Trocas ───
   VIEWS['minha-trocas'] = async () => {

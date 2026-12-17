@@ -73,6 +73,67 @@ router.get('/', async (req, res) => {
   res.json({ membro, escalas, meses, ministerios, trocas_para_mim: paraMim });
 });
 
+// ── Modo culto: de 1h antes até 4h depois do início, quem está escalado (e o ★ líder do ministério)
+// vê o checklist do ministério daquele culto; a marcação é compartilhada com a equipe toda.
+const SQL_CULTOS_AGORA = `
+  WITH agora AS (SELECT (NOW() AT TIME ZONE 'America/Sao_Paulo') AS t)
+  SELECT DISTINCT e.id AS evento_id, e.titulo, to_char(e.data,'YYYY-MM-DD') AS data, e.hora,
+         mi.id AS ministerio_id, mi.nome AS ministerio, mi.cor,
+         (agora.t < e.data + e.hora::time) AS antes
+    FROM eventos e CROSS JOIN agora
+    JOIN escalas s ON s.evento_id = e.id
+    JOIN ministerios mi ON mi.id = s.ministerio_id
+   WHERE e.igreja_id = $1 AND e.hora ~ '^\\d{2}:\\d{2}$'
+     AND e.data BETWEEN (agora.t::date - 1) AND (agora.t::date + 1)
+     AND agora.t BETWEEN (e.data + e.hora::time - INTERVAL '1 hour') AND (e.data + e.hora::time + INTERVAL '4 hours')
+     AND (s.membro_id = $2 OR EXISTS (SELECT 1 FROM ministerio_membros mm
+            WHERE mm.ministerio_id = s.ministerio_id AND mm.membro_id = $2 AND mm.lider))`;
+
+router.get('/culto', async (req, res) => {
+  const igId = ig(req), mid = eu(req);
+  const cultos = (await db.query(SQL_CULTOS_AGORA + ' ORDER BY data, hora, ministerio', [igId, mid])).rows;
+  for (const c of cultos) {
+    c.equipe = (await db.query(
+      `SELECT me.id, me.nome, COALESCE(f.nome, s.funcao, '') AS funcao FROM escalas s JOIN membros me ON me.id=s.membro_id
+         LEFT JOIN funcoes f ON f.id=s.funcao_id WHERE s.evento_id=$1 AND s.ministerio_id=$2 ORDER BY f.nome, me.nome`,
+      [c.evento_id, c.ministerio_id])).rows;
+    const eu_ = c.equipe.find((p) => p.id === mid);
+    c.minha_funcao = eu_ ? eu_.funcao : 'Líder';
+    const grupos = (await db.query(
+      `SELECT id, momento, titulo, responsaveis FROM checklist_grupos WHERE ministerio_id=$1
+        ORDER BY (momento<>'chegada'), ordem, id`, [c.ministerio_id])).rows;
+    const itens = (await db.query(
+      `SELECT i.id, i.grupo_id, i.texto, me.nome AS feito_por, to_char(k.marcado_em,'HH24:MI') AS feito_em
+         FROM checklist_itens i JOIN checklist_grupos g ON g.id=i.grupo_id
+         LEFT JOIN checklist_marcas k ON k.item_id=i.id AND k.evento_id=$2
+         LEFT JOIN membros me ON me.id=k.membro_id
+        WHERE g.ministerio_id=$1 ORDER BY i.ordem, i.id`, [c.ministerio_id, c.evento_id])).rows;
+    grupos.forEach((g) => (g.itens = itens.filter((i) => i.grupo_id === g.id)));
+    c.grupos = grupos;
+  }
+  res.json(cultos);
+});
+
+// marcar / desmarcar uma tarefa (só no horário do culto e para quem é da equipe)
+router.post('/culto/:evento/itens/:item', async (req, res) => {
+  const igId = ig(req), mid = eu(req);
+  const it = await db.query(
+    `SELECT g.ministerio_id FROM checklist_itens i JOIN checklist_grupos g ON g.id=i.grupo_id
+      WHERE i.id=$1 AND g.igreja_id=$2`, [req.params.item, igId]);
+  if (!it.rows.length) return res.status(404).json({ erro: 'Tarefa não encontrada' });
+  const pode = await db.query(SQL_CULTOS_AGORA + ' AND e.id=$3 AND mi.id=$4', [igId, mid, req.params.evento, it.rows[0].ministerio_id]);
+  if (!pode.rows.length) return res.status(403).json({ erro: 'O checklist só fica aberto para a equipe, de 1h antes até o fim do culto.' });
+  if (req.body.feito) {
+    await db.query(
+      `INSERT INTO checklist_marcas (evento_id, item_id, membro_id, marcado_em)
+       VALUES ($1,$2,$3, NOW() AT TIME ZONE 'America/Sao_Paulo') ON CONFLICT DO NOTHING`,
+      [req.params.evento, req.params.item, mid]);
+  } else {
+    await db.query('DELETE FROM checklist_marcas WHERE evento_id=$1 AND item_id=$2', [req.params.evento, req.params.item]);
+  }
+  res.json({ ok: true });
+});
+
 // Finalizar / atualizar o próprio cadastro (1º acesso). O telefone é o login: não muda por aqui.
 router.put('/cadastro', async (req, res) => {
   const igId = ig(req), mid = eu(req);

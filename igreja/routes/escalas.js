@@ -82,6 +82,82 @@ router.get('/ministerios/:id', async (req, res) => {
   res.json({ ...rows[0], membros: membros.rows, funcoes: funcoes.rows });
 });
 
+// ── Checklist do culto (o líder monta; a equipe escalada marca na hora) ──
+async function checklistDoMinisterio(minId) {
+  const grupos = (await db.query(
+    'SELECT id, momento, titulo, responsaveis, ordem FROM checklist_grupos WHERE ministerio_id=$1 ORDER BY (momento<>\'chegada\'), ordem, id', [minId])).rows;
+  const itens = (await db.query(
+    `SELECT i.id, i.grupo_id, i.texto FROM checklist_itens i JOIN checklist_grupos g ON g.id=i.grupo_id
+      WHERE g.ministerio_id=$1 ORDER BY i.ordem, i.id`, [minId])).rows;
+  grupos.forEach((g) => (g.itens = itens.filter((i) => i.grupo_id === g.id)));
+  return grupos;
+}
+const limparItens = (lista) => (Array.isArray(lista) ? lista : [])
+  .map((t) => String(t || '').replace(/^\s*[-*•]?\s*(\(\s*\)\s*)?/, '').trim().slice(0, 250)).filter(Boolean);
+
+router.get('/ministerios/:id/checklist', async (req, res) => {
+  if (!podeMin(req, req.params.id)) return negar(res);
+  const ok = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
+  if (!ok.rows.length) return res.status(404).json({ erro: 'Ministério não encontrado' });
+  res.json(await checklistDoMinisterio(req.params.id));
+});
+
+// salva um grupo (novo ou existente) com a lista de itens; itens com o mesmo texto mantêm as marcações
+async function salvarGrupo(req, res, grupoId) {
+  const igId = ig(req);
+  const titulo = String(req.body.titulo || '').trim().slice(0, 80);
+  const responsaveis = String(req.body.responsaveis || '').trim().slice(0, 200);
+  const momento = req.body.momento === 'apos' ? 'apos' : 'chegada';
+  const itens = limparItens(req.body.itens);
+  if (!titulo) return res.status(400).json({ erro: 'Dê um nome ao grupo (ex.: Banheiros).' });
+  if (!itens.length) return res.status(400).json({ erro: 'Coloque pelo menos uma tarefa.' });
+  let minId = req.params.id;
+  if (grupoId) {
+    const g = await db.query('SELECT ministerio_id FROM checklist_grupos WHERE id=$1 AND igreja_id=$2', [grupoId, igId]);
+    if (!g.rows.length) return res.status(404).json({ erro: 'Grupo não encontrado' });
+    minId = g.rows[0].ministerio_id;
+  } else {
+    const m = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [minId, igId]);
+    if (!m.rows.length) return res.status(404).json({ erro: 'Ministério não encontrado' });
+  }
+  if (!podeMin(req, minId)) return negar(res);
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (grupoId) {
+      await client.query('UPDATE checklist_grupos SET titulo=$1, responsaveis=$2, momento=$3 WHERE id=$4', [titulo, responsaveis, momento, grupoId]);
+    } else {
+      const o = await client.query('SELECT COALESCE(MAX(ordem),0)+1 AS o FROM checklist_grupos WHERE ministerio_id=$1', [minId]);
+      grupoId = (await client.query(
+        'INSERT INTO checklist_grupos (igreja_id, ministerio_id, momento, titulo, responsaveis, ordem) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+        [igId, minId, momento, titulo, responsaveis, o.rows[0].o])).rows[0].id;
+    }
+    const atuais = (await client.query('SELECT id, texto FROM checklist_itens WHERE grupo_id=$1 ORDER BY ordem, id', [grupoId])).rows;
+    const usados = new Set();
+    for (let i = 0; i < itens.length; i++) {
+      const ja = atuais.find((a) => a.texto === itens[i] && !usados.has(a.id));
+      if (ja) { usados.add(ja.id); await client.query('UPDATE checklist_itens SET ordem=$1 WHERE id=$2', [i, ja.id]); }
+      else await client.query('INSERT INTO checklist_itens (grupo_id, texto, ordem) VALUES ($1,$2,$3)', [grupoId, itens[i], i]);
+    }
+    const sobra = atuais.filter((a) => !usados.has(a.id)).map((a) => a.id);
+    if (sobra.length) await client.query('DELETE FROM checklist_itens WHERE id = ANY($1)', [sobra]);
+    await client.query('COMMIT');
+    res.json({ ok: true, id: grupoId });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error(e); res.status(500).json({ erro: 'Erro ao salvar o checklist' });
+  } finally { client.release(); }
+}
+router.post('/ministerios/:id/checklist', (req, res) => salvarGrupo(req, res, null));
+router.put('/checklist/:gid', (req, res) => salvarGrupo(req, res, Number(req.params.gid)));
+router.delete('/checklist/:gid', async (req, res) => {
+  const g = await db.query('SELECT ministerio_id FROM checklist_grupos WHERE id=$1 AND igreja_id=$2', [req.params.gid, ig(req)]);
+  if (!g.rows.length) return res.status(404).json({ erro: 'Grupo não encontrado' });
+  if (!podeMin(req, g.rows[0].ministerio_id)) return negar(res);
+  await db.query('DELETE FROM checklist_grupos WHERE id=$1', [req.params.gid]);
+  res.json({ ok: true });
+});
+
 // ── Funções (cargos) de um ministério ──
 router.post('/ministerios/:id/funcoes', async (req, res) => {
   if (!podeMin(req, req.params.id)) return negar(res);

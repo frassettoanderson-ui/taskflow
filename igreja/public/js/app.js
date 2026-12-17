@@ -222,14 +222,14 @@ function montarTabbar({ total, acesso, escalas, membro }) {
   const lider = total || acesso === 'lider';
   if (lider && escalas) {
     TABS = [
-      { ic: 'inicio', tx: 'Início', rota: membro ? 'minha' : total ? 'dashboard' : 'escalas-escalar', rotas: membro ? ['minha', 'minha-trocas', 'minha-perfil'] : ['dashboard'] },
+      { ic: 'inicio', tx: 'Início', rota: membro ? 'minha' : total ? 'dashboard' : 'escalas-escalar', rotas: membro ? ['minha', 'minha-trocas', 'minha-perfil', 'culto'] : ['dashboard'] },
       { ic: 'escalas', tx: 'Escalas', rota: 'escalas-escalar', rotas: ['escalas-escalar', 'escalas-calendario', 'escalas-eventos'] },
       { ic: 'pessoas', tx: 'Pessoas', rota: 'escalas-membros', rotas: ['escalas-membros', 'escalas-ministerios'] },
       { ic: 'mais', tx: 'Mais', mais: true },
     ];
   } else if (membro && !total && acesso !== 'financeiro') {
     TABS = [
-      { ic: 'inicio', tx: 'Início', rota: 'minha', rotas: ['minha'] },
+      { ic: 'inicio', tx: 'Início', rota: 'minha', rotas: ['minha', 'culto'] },
       { ic: 'trocas', tx: 'Trocas', rota: 'minha-trocas', rotas: ['minha-trocas'] },
       { ic: 'perfil', tx: 'Meu cadastro', rota: 'minha-perfil', rotas: ['minha-perfil'] },
     ];
@@ -2232,7 +2232,12 @@ function marcarAniversarioNoMenu(qtd) {
     : (total || acesso === 'financeiro') ? 'dashboard'
     : acesso === 'lider' ? 'escalas-escalar'
     : me.usuario.membro_id ? 'minha' : 'membro-consultar';
-  navegar(inicio);
+  // modo culto: de 1h antes até o fim do culto, quem está escalado abre direto no checklist
+  let cultoAgora = false;
+  if (!cadastroPendente && me.usuario.membro_id) {
+    try { const rc = await api('minha/culto'); if (rc.ok) cultoAgora = (await rc.json()).length > 0; } catch (e) { /* segue normal */ }
+  }
+  navegar(cultoAgora ? 'culto' : inicio);
   if (me.usuario.senha_provisoria) trocaSenhaObrigatoria(() => { if (!cadastroPendente) versiculoDoDia(); });
   else if (!cadastroPendente) versiculoDoDia();
 

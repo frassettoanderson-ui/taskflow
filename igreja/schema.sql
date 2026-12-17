@@ -379,3 +379,29 @@ ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_de DATE;
 ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_ate DATE;
 ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_motivo VARCHAR(200);
 ALTER TABLE membros ADD COLUMN IF NOT EXISTS bloq_por VARCHAR(120);
+
+-- ═══ Checklist do culto (17/12/2026) ═══
+-- o líder monta uma vez por ministério; vale para todo culto. Grupos por momento (chegada | apos).
+CREATE TABLE IF NOT EXISTS checklist_grupos (
+  id            SERIAL PRIMARY KEY,
+  igreja_id     INT NOT NULL REFERENCES igrejas(id),
+  ministerio_id INT NOT NULL REFERENCES ministerios(id) ON DELETE CASCADE,
+  momento       VARCHAR(10) NOT NULL DEFAULT 'chegada',
+  titulo        VARCHAR(80) NOT NULL,
+  responsaveis  VARCHAR(200) DEFAULT '',
+  ordem         INT DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS checklist_itens (
+  id       SERIAL PRIMARY KEY,
+  grupo_id INT NOT NULL REFERENCES checklist_grupos(id) ON DELETE CASCADE,
+  texto    VARCHAR(250) NOT NULL,
+  ordem    INT DEFAULT 0
+);
+-- marcação compartilhada: uma por item em cada culto (quem marcou primeiro aparece pra todos)
+CREATE TABLE IF NOT EXISTS checklist_marcas (
+  evento_id  INT NOT NULL REFERENCES eventos(id) ON DELETE CASCADE,
+  item_id    INT NOT NULL REFERENCES checklist_itens(id) ON DELETE CASCADE,
+  membro_id  INT REFERENCES membros(id) ON DELETE SET NULL,
+  marcado_em TIMESTAMP DEFAULT (NOW() AT TIME ZONE 'America/Sao_Paulo'),   -- hora de Brasília
+  PRIMARY KEY (evento_id, item_id)
+);

@@ -91,6 +91,7 @@
         <div class="op-lista">
           ${item('membros', '👥', 'Membros', `${m.qtd_membros} pessoa${m.qtd_membros == 1 ? '' : 's'}${m.lideres ? ' · líder: ' + esc(m.lideres.split(', ').map(nomeBonito).join(', ')) : ''}`)}
           ${item('funcoes', '🧩', 'Funções', 'Cargos e quantas pessoas de cada')}
+          ${item('checklist', '✓', 'Checklist do culto', 'Tarefas que a equipe marca em todo culto')}
           ${m.usa_bandas ? item('bandas', '🎸', 'Bandas', 'Grupos fixos que tocam juntos') : ''}
           ${T ? item('editar', '✎', 'Editar', 'Nome, cor e descrição') : ''}
           ${T ? item('excluir', '✕', 'Excluir ministério', '', 'perigo') : ''}
@@ -100,6 +101,7 @@
         if (op === 'membros') gerirMembros(m.id);
         else if (op === 'funcoes') gerirFuncoes(m.id);
         else if (op === 'bandas') gerirBandas(m.id);
+        else if (op === 'checklist') gerirChecklist(m);
         else if (op === 'editar') formMinisterio(m);
         else if (op === 'excluir') {
           if (!confirm('Excluir o ministério ' + m.nome + '? As escalas ligadas a ele serão removidas.')) return;
@@ -120,6 +122,55 @@
             <span class="mm-seta">›</span></button>`).join('')
         : `<div class="painel"><p class="vazio">${T ? 'Nenhum ministério criado ainda. Toque em "+ Novo ministério".' : 'Você ainda não é ★ líder de nenhum ministério. Peça ao pastor.'}</p></div>`;
       lista.querySelectorAll('[data-min]').forEach((b) => b.addEventListener('click', () => opcoes(mins.find((x) => String(x.id) === b.dataset.min))));
+    }
+
+    // Checklist do culto: grupos (Banheiros, Água, Salão...) por momento, cada um com as suas tarefas
+    async function gerirChecklist(m) {
+      const MOM = { chegada: 'Ao chegar na igreja', apos: 'Após o culto' };
+      const grupos = await getJSON('escalas/ministerios/' + m.id + '/checklist');
+      const bloco = (mo) => {
+        const gs = grupos.filter((g) => g.momento === mo);
+        return `<h4 class="ck-mom">${MOM[mo]}</h4>${gs.length ? gs.map((g) => `<button class="min-card ck-g" data-g="${g.id}" style="--cor:${esc(m.cor)}">
+          <span class="min-card-txt"><b>${esc(g.titulo)}</b><small>${g.itens.length} tarefa${g.itens.length === 1 ? '' : 's'}${g.responsaveis ? ' · ' + esc(g.responsaveis) : ''}</small></span>
+          <span class="mm-seta">›</span></button>`).join('') : '<p class="sub-txt" style="margin:0 0 8px">Nenhum grupo.</p>'}`;
+      };
+      const { el, fechar } = abrirModal('Checklist · ' + esc(m.nome), `
+        <p class="desc">Vale para todo culto. De 1h antes até o fim do culto, quem está escalado vê esta lista no app e vai marcando; o que um marca aparece para todos.</p>
+        ${bloco('chegada')}${bloco('apos')}
+        <button id="ck-novo" style="margin-top:10px">+ Novo grupo de tarefas</button>`);
+      el.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => { fechar(); formGrupo(m, grupos.find((g) => String(g.id) === b.dataset.g)); }));
+      el.querySelector('#ck-novo').addEventListener('click', () => { fechar(); formGrupo(m, null); });
+    }
+    function formGrupo(m, g) {
+      const novo = !g;
+      g = g || { momento: 'chegada', titulo: '', responsaveis: '', itens: [] };
+      const { el, fechar } = abrirModal(novo ? 'Novo grupo de tarefas' : 'Editar grupo', `
+        <form id="fg" class="form-grid" style="max-width:none">
+          <label>Quando<select id="g-mom"><option value="chegada" ${g.momento === 'chegada' ? 'selected' : ''}>Ao chegar na igreja</option><option value="apos" ${g.momento === 'apos' ? 'selected' : ''}>Após o culto</option></select></label>
+          <label>Nome do grupo *<input type="text" id="g-tit" value="${esc(g.titulo)}" placeholder="Banheiros, Água, Salão..." maxlength="80" required></label>
+          <label>Responsáveis<input type="text" id="g-resp" value="${esc(g.responsaveis || '')}" placeholder="Ex.: casais da recepção" maxlength="200"></label>
+          <label>Tarefas * <small class="sub-txt">uma por linha</small><textarea id="g-itens" rows="8" placeholder="Tem papel higiênico?&#10;Tem papel toalha?">${esc(g.itens.map((i) => i.texto).join('\n'))}</textarea></label>
+          <button type="submit">${novo ? 'Criar grupo' : 'Salvar'}</button>
+          ${novo ? '' : '<button type="button" class="ghost" id="g-del" style="color:var(--vermelho)">Excluir grupo</button>'}
+          <p id="g-msg" class="erro"></p>
+        </form>`);
+      el.querySelector('#fg').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await api(novo ? `escalas/ministerios/${m.id}/checklist` : `escalas/checklist/${g.id}`, { method: novo ? 'POST' : 'PUT', body: JSON.stringify({
+          momento: el.querySelector('#g-mom').value,
+          titulo: el.querySelector('#g-tit').value,
+          responsaveis: el.querySelector('#g-resp').value,
+          itens: el.querySelector('#g-itens').value.split('\n'),
+        }) });
+        const d = await r.json();
+        if (!r.ok) { el.querySelector('#g-msg').textContent = d.erro; return; }
+        fechar(); gerirChecklist(m);
+      });
+      const del = el.querySelector('#g-del');
+      if (del) del.addEventListener('click', async () => {
+        if (!confirm('Excluir o grupo ' + g.titulo + ' e as tarefas dele?')) return;
+        await api('escalas/checklist/' + g.id, { method: 'DELETE' }); fechar(); gerirChecklist(m);
+      });
     }
 
     // Gerir as funções (cargos) de um ministério
