@@ -1002,3 +1002,31 @@ button.mi-aviso{ all:unset; box-sizing:border-box; display:flex; align-items:cen
 .mm-txt small{ color:var(--muted); font-size:.8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mm-item{ gap:12px !important; padding:9px 4px !important; }
 html[data-tema="claro"] .ev-data{ color:color-mix(in srgb, var(--cor) 65%, #000); }
+
+/* Ministérios: cartões + janela de opções + cores em bolinha */
+.min-acoes-topo{ display:flex; justify-content:flex-end; margin-bottom:12px; }
+.min-lista{ display:flex; flex-direction:column; gap:10px; }
+.min-card{ all:unset; box-sizing:border-box; display:flex; align-items:center; gap:14px; width:100%; cursor:pointer;
+  padding:14px 16px; border-radius:14px; background:var(--surface); border:1px solid var(--border); }
+.min-card:hover{ border-color:color-mix(in srgb, var(--cor) 50%, var(--border)); }
+.min-card-cor{ flex:0 0 12px; height:40px; border-radius:6px; background:var(--cor); }
+.min-card-txt{ display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+.min-card-txt b{ font-size:1rem; color:var(--text); }
+.min-card-txt small{ color:var(--muted); font-size:.82rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.op-lista{ display:flex; flex-direction:column; }
+.op-item{ all:unset; box-sizing:border-box; display:flex; align-items:center; gap:14px; width:100%; padding:13px 2px; cursor:pointer; border-bottom:1px solid var(--border); color:var(--text); }
+.op-item:last-child{ border-bottom:0; }
+.op-ic{ flex:0 0 36px; height:36px; border-radius:10px; display:grid; place-items:center; background:var(--surface-2); font-size:1rem; }
+.op-tx{ display:flex; flex-direction:column; flex:1; min-width:0; }
+.op-tx b{ font-weight:600; }
+.op-tx small{ color:var(--muted); font-size:.82rem; }
+.op-item.perigo{ color:var(--vermelho, #ef4444); }
+.rotulo{ display:block; font-size:13px; color:var(--muted); margin-bottom:8px; font-weight:500; }
+.cor-opcoes{ display:flex; flex-wrap:wrap; gap:10px; }
+.cor-bola{ all:unset; box-sizing:border-box; width:32px; height:32px; border-radius:50%; background:var(--c); cursor:pointer; }
+.cor-bola.ativa{ outline:2px solid var(--text); outline-offset:3px; }
+.cor-outra{ position:relative; width:32px; height:32px; border-radius:50%; border:1.5px dashed var(--muted); display:grid; place-items:center; color:var(--muted); cursor:pointer; overflow:hidden; margin:0; }
+.cor-outra input{ position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; padding:0; border:0; }
+.check-linha small{ font-weight:400; margin-top:2px; }
+/* toque no celular não deixa o botão "aceso" */
+@media (hover:none){ button:hover, button.ghost:hover{ transform:none; } }

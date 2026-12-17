@@ -37,88 +37,89 @@
   VIEWS['escalas-ministerios'] = async () => {
     const T = acessoTotal();   // líder: só os ministérios dele, sem criar/editar/excluir
     app.innerHTML = `
-    <div class="painel" ${T ? '' : 'hidden'}>
-      <h2>Novo ministério</h2>
-      <form id="fm" class="form-grid">
-        <div class="linha">
-          <label class="cresce">Nome *<input type="text" id="m-nome" required placeholder="Louvor, Sonoplastia, Recepção..."></label>
-          <label>Cor<input type="color" id="m-cor" value="#c9a24a"></label>
-        </div>
-        <label>Descrição<input type="text" id="m-desc" placeholder="opcional"></label>
-        <label class="check-linha"><input type="checkbox" id="m-bandas"> Trabalha por bandas (ex.: Louvor — o líder escolhe a banda na hora de montar a escala)</label>
-        <button type="submit">Criar ministério</button>
-        <p id="m-msg" class="erro"></p>
-      </form>
-    </div>
-    <div class="painel">
-      <h2>Ministérios</h2>
-      <div id="lista-min"></div>
-    </div>`;
+    ${T ? '<div class="min-acoes-topo"><button id="m-novo">+ Novo ministério</button></div>' : ''}
+    <div id="lista-min" class="min-lista"></div>`;
 
-    document.getElementById('fm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const msg = document.getElementById('m-msg');
-      const r = await api('escalas/ministerios', { method: 'POST', body: JSON.stringify({
-        nome: document.getElementById('m-nome').value,
-        cor: document.getElementById('m-cor').value,
-        descricao: document.getElementById('m-desc').value,
-        usa_bandas: document.getElementById('m-bandas').checked,
-      }) });
-      const d = await r.json();
-      if (!r.ok) { msg.textContent = d.erro; return; }
-      document.getElementById('fm').reset();
-      document.getElementById('m-cor').value = '#c9a24a';
-      listar();
-    });
+    // cores prontas (toque) + opção de escolher outra
+    const CORES = ['#f5b301', '#ef4444', '#ec4899', '#a855f7', '#6366f1', '#3b82f6', '#06b6d4', '#22c55e', '#84cc16', '#f97316', '#94a3b8'];
+    const seletorCor = (atual) => `<div class="cor-opcoes">${CORES.map((c) => `<button type="button" class="cor-bola${c.toLowerCase() === String(atual).toLowerCase() ? ' ativa' : ''}" data-cor="${c}" style="--c:${c}" aria-label="Cor ${c}"></button>`).join('')}
+      <label class="cor-outra" title="Outra cor"><input type="color" value="${esc(atual)}"><span>+</span></label></div>`;
+    const ligarCor = (raiz, inicial) => {
+      let cor = inicial;
+      raiz.querySelectorAll('.cor-bola').forEach((b) => b.addEventListener('click', () => {
+        cor = b.dataset.cor; raiz.querySelectorAll('.cor-bola').forEach((x) => x.classList.toggle('ativa', x === b));
+      }));
+      const inp = raiz.querySelector('.cor-outra input');
+      inp.addEventListener('input', () => { cor = inp.value; raiz.querySelectorAll('.cor-bola').forEach((x) => x.classList.remove('ativa')); });
+      return () => cor;
+    };
 
-    async function listar() {
-      const mins = await getJSON('escalas/ministerios');
-      document.getElementById('lista-min').innerHTML = tabela(mins, [
-        ['Ministério', (m) => `<span class="min-dot" style="background:${esc(m.cor)}"></span> <b>${esc(m.nome)}</b>${m.descricao ? `<div class="sub-txt">${esc(m.descricao)}</div>` : ''}`],
-        ['Líderes', (m) => m.lideres ? esc(m.lideres) : '<span class="sub-txt">— defina em Membros</span>'],
-        ['Membros', (m) => `${m.qtd_membros}`],
-        ['', (m) => `<button class="acao-link" data-funcoes="${m.id}">Funções</button>
-                     <button class="acao-link" data-membros="${m.id}">Membros</button>
-                     ${m.usa_bandas ? `<button class="acao-link" data-bandas="${m.id}">Bandas</button>` : ''}
-                     ${T ? `<button class="acao-link" data-edit="${m.id}">✎ Editar</button>
-                     <button class="acao-link acao-del" data-del="${m.id}">✕ Excluir</button>` : ''}`],
-      ], T ? 'Nenhum ministério criado ainda.' : 'Você ainda não é ★ líder de nenhum ministério. Peça ao pastor.');
+    // formulário (novo ou editar) numa janela
+    function formMinisterio(m) {
+      const novo = !m;
+      m = m || { nome: '', cor: CORES[0], descricao: '', usa_bandas: false };
+      const { el, fechar } = abrirModal(novo ? 'Novo ministério' : 'Editar ministério', `
+        <form id="fe" class="form-grid">
+          <label>Nome *<input type="text" id="e-nome" value="${esc(m.nome)}" required placeholder="Louvor, Recepção, Estacionamento..."></label>
+          <div><span class="rotulo">Cor</span>${seletorCor(m.cor)}</div>
+          <label>Descrição<input type="text" id="e-desc" value="${esc(m.descricao || '')}" placeholder="Opcional"></label>
+          <label class="check-linha"><input type="checkbox" id="e-bandas" ${m.usa_bandas ? 'checked' : ''}> <span>Trabalha por bandas<small class="sub-txt" style="display:block">O líder escolhe a banda ao montar a escala (ex.: Louvor)</small></span></label>
+          <button type="submit">${novo ? 'Criar ministério' : 'Salvar'}</button>
+          <p id="e-msg" class="erro"></p>
+        </form>`);
+      const corAtual = ligarCor(el, m.cor);
+      el.querySelector('#fe').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await api('escalas/ministerios' + (novo ? '' : '/' + m.id), { method: novo ? 'POST' : 'PUT', body: JSON.stringify({
+          nome: el.querySelector('#e-nome').value,
+          cor: corAtual(),
+          descricao: el.querySelector('#e-desc').value,
+          usa_bandas: el.querySelector('#e-bandas').checked,
+        }) });
+        const d = await r.json();
+        if (!r.ok) { el.querySelector('#e-msg').textContent = d.erro; return; }
+        fechar(); listar();
+      });
+    }
+    const bNovo = document.getElementById('m-novo');
+    if (bNovo) bNovo.addEventListener('click', () => formMinisterio(null));
 
-      document.querySelectorAll('[data-funcoes]').forEach((b) => b.addEventListener('click', () => gerirFuncoes(b.dataset.funcoes)));
-      document.querySelectorAll('[data-membros]').forEach((b) => b.addEventListener('click', () => gerirMembros(b.dataset.membros)));
-      document.querySelectorAll('[data-bandas]').forEach((b) => b.addEventListener('click', () => gerirBandas(b.dataset.bandas)));
-      document.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editar(b.dataset.edit, mins)));
-      document.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-        if (!confirm('Excluir este ministério? As escalas ligadas a ele serão removidas.')) return;
-        await api('escalas/ministerios/' + b.dataset.del, { method: 'DELETE' }); listar();
+    // opções do ministério (abre ao tocar no cartão)
+    function opcoes(m) {
+      const item = (acao, ic, tx, sub, cls) => `<button class="op-item ${cls || ''}" data-op="${acao}"><span class="op-ic">${ic}</span><span class="op-tx"><b>${tx}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="mm-seta">›</span></button>`;
+      const { el, fechar } = abrirModal(`<span class="min-dot" style="background:${esc(m.cor)}"></span> ${esc(m.nome)}`, `
+        <div class="op-lista">
+          ${item('membros', '👥', 'Membros', `${m.qtd_membros} pessoa${m.qtd_membros == 1 ? '' : 's'}${m.lideres ? ' · líder: ' + esc(m.lideres.split(', ').map(nomeBonito).join(', ')) : ''}`)}
+          ${item('funcoes', '🧩', 'Funções', 'Cargos e quantas pessoas de cada')}
+          ${m.usa_bandas ? item('bandas', '🎸', 'Bandas', 'Grupos fixos que tocam juntos') : ''}
+          ${T ? item('editar', '✎', 'Editar', 'Nome, cor e descrição') : ''}
+          ${T ? item('excluir', '✕', 'Excluir ministério', '', 'perigo') : ''}
+        </div>`);
+      el.querySelectorAll('[data-op]').forEach((b) => b.addEventListener('click', async () => {
+        const op = b.dataset.op; fechar();
+        if (op === 'membros') gerirMembros(m.id);
+        else if (op === 'funcoes') gerirFuncoes(m.id);
+        else if (op === 'bandas') gerirBandas(m.id);
+        else if (op === 'editar') formMinisterio(m);
+        else if (op === 'excluir') {
+          if (!confirm('Excluir o ministério ' + m.nome + '? As escalas ligadas a ele serão removidas.')) return;
+          await api('escalas/ministerios/' + m.id, { method: 'DELETE' }); listar();
+        }
       }));
     }
 
-    function editar(id, mins) {
-      const m = mins.find((x) => String(x.id) === String(id));
-      const { fechar } = abrirModal('Editar ministério', `
-        <form id="fe" class="form-grid">
-          <div class="linha">
-            <label class="cresce">Nome *<input type="text" id="e-nome" value="${esc(m.nome)}" required></label>
-            <label>Cor<input type="color" id="e-cor" value="${esc(m.cor)}"></label>
-          </div>
-          <label>Descrição<input type="text" id="e-desc" value="${esc(m.descricao || '')}"></label>
-          <label class="check-linha"><input type="checkbox" id="e-bandas" ${m.usa_bandas ? 'checked' : ''}> Trabalha por bandas (ex.: Louvor)</label>
-          <div class="linha"><button type="submit">Salvar</button></div>
-          <p id="e-msg" class="erro"></p>
-        </form>`);
-      document.getElementById('fe').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const r = await api('escalas/ministerios/' + id, { method: 'PUT', body: JSON.stringify({
-          nome: document.getElementById('e-nome').value,
-          cor: document.getElementById('e-cor').value,
-          descricao: document.getElementById('e-desc').value,
-          usa_bandas: document.getElementById('e-bandas').checked,
-        }) });
-        const d = await r.json();
-        if (!r.ok) { document.getElementById('e-msg').textContent = d.erro; return; }
-        fechar(); listar();
-      });
+    async function listar() {
+      const mins = await getJSON('escalas/ministerios');
+      const lista = document.getElementById('lista-min');
+      lista.innerHTML = mins.length
+        ? mins.map((m) => `<button class="min-card" data-min="${m.id}" style="--cor:${esc(m.cor)}">
+            <span class="min-card-cor"></span>
+            <span class="min-card-txt"><b>${esc(m.nome)}</b>
+              <small>${m.qtd_membros} pessoa${m.qtd_membros == 1 ? '' : 's'} · ${m.lideres ? '★ ' + esc(m.lideres.split(', ').map(nomeBonito).join(', ')) : 'sem líder'}</small>
+              ${m.descricao ? `<small>${esc(m.descricao)}</small>` : ''}</span>
+            <span class="mm-seta">›</span></button>`).join('')
+        : `<div class="painel"><p class="vazio">${T ? 'Nenhum ministério criado ainda. Toque em "+ Novo ministério".' : 'Você ainda não é ★ líder de nenhum ministério. Peça ao pastor.'}</p></div>`;
+      lista.querySelectorAll('[data-min]').forEach((b) => b.addEventListener('click', () => opcoes(mins.find((x) => String(x.id) === b.dataset.min))));
     }
 
     // Gerir as funções (cargos) de um ministério
