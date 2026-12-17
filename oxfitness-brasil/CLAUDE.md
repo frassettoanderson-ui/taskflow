@@ -59,7 +59,7 @@ Decisões do usuário (09/12/2026): vitrine + orçamento · catálogo ao vivo do
   - armazéns em Itajaí/SC e Vitória/ES (aduaneiros) e em Pescaria Brava/SC (estoque).
 - **Fotos reais:** a fachada da academia (foto 264, letreiro MAXPUMP), o armazém (`armazem-fachada.webp`, `armazem-interno.webp`, enviados em 17/12) e o escudo EUA x Brasil (`escudo-eua-brasil.webp`).
   - As fotos internas da academia mostram Panatta e OxPro: NÃO legendar como MaxPump. Desde 17/12 entram na seção **Showroom** (`sr-*.webp`, tiradas de `oxfitness/public/v2/f/`) só como "a academia do grupo", a pedido do usuário ("a academia é o showroom").
-- **Quem somos** (17/12): primeira versão escrita a partir da TRAJETORIA da apresentação; o usuário vai mandar um resumo atualizado para trocar.
+- **Quem somos** (17/12): texto OFICIAL enviado pelo usuário (desde 2009, feiras Arnold South America, RiminiWellness, HFA San Diego, Dubai Pro; PANATTA; MAXPUMP exclusiva; 5 regiões; Grupo OX). Assinatura: "Conectando o que há de melhor no mundo ao mercado fitness brasileiro." Não reescrever sem pedido.
 - **Redes** (seção contato): Instagram @oxproimports, Instagram @oxfitnesstrainingcenter (showroom), YouTube @oxfitnessbrasil. Não há Instagram próprio da OXFITNESS BRASIL conhecido.
 
 ## Publicação (09/12/2026)
