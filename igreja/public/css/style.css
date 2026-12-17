@@ -931,3 +931,7 @@ html[data-tema="claro"] ::-webkit-scrollbar-thumb { border-color: var(--bg); }
 .mm-campo > span:first-child{ color:var(--muted); font-size:.85rem; }
 .mm-campo.mm-col{ flex-direction:column; align-items:stretch; gap:6px; border-bottom:0; }
 .mm-campo a{ color:inherit; }
+.mm-nome{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mm-tags{ margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; flex-shrink:0; max-width:55%; }
+.mm-tags .chip-min{ font-size:.72rem; padding:1px 7px; font-weight:500; }
+.mm-tags + .mm-seta{ margin-left:2px; }

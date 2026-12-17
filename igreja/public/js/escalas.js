@@ -1114,7 +1114,7 @@
       const f = (filtro || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
       const vis = membros.filter((m) => !f || m.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(f));
       lista.innerHTML = vis.length
-        ? vis.map((m) => `<button class="mm-item" data-id="${m.id}">${esc(m.nome)}${m.cadastro_pendente ? ' <span class="tag-pendente">pendente</span>' : ''}<span class="mm-seta">›</span></button>`).join('')
+        ? vis.map((m) => `<button class="mm-item" data-id="${m.id}"><span class="mm-nome">${esc(m.nome)}</span>${m.cadastro_pendente ? '<span class="tag-pendente">pendente</span>' : ''}<span class="mm-tags">${m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join('')}</span><span class="mm-seta">›</span></button>`).join('')
         : `<p class="vazio">${membros.length ? 'Ninguém com esse nome.' : 'Nenhum membro em ministérios ainda. Vá em Ministérios › Membros.'}</p>`;
       lista.querySelectorAll('.mm-item').forEach((b) => b.addEventListener('click', () => fichaMembro(membros.find((x) => x.id === Number(b.dataset.id)))));
     };
