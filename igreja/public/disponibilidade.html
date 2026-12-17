@@ -158,13 +158,8 @@
       } catch (e) { msg.className = 'erro'; msg.textContent = 'Erro ao salvar. Tente de novo.'; }
     });
 
-    // fechar: dentro do app volta pro Início; aberto por link (WhatsApp) tenta fechar a aba
-    const doApp = new URLSearchParams(location.search).get('app') === '1';
-    function fechar() {
-      if (doApp) { location.href = 'index.html'; return; }
-      window.close();
-      setTimeout(() => { location.href = 'index.html'; }, 300);   // se o navegador não deixar fechar
-    }
+    // fechar: sempre volta pro app (nunca fecha a aba — no celular isso tirava a pessoa do app)
+    function fechar() { location.replace('index.html'); }
     document.getElementById('fechar').addEventListener('click', fechar);
     document.getElementById('fechar2').addEventListener('click', fechar);
 
