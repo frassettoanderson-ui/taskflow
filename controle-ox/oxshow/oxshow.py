@@ -173,7 +173,7 @@ def videos_todos():
 def nome_video(arquivo):
     if e_youtube(arquivo):
         return video_cfg(arquivo).get("titulo") or "YouTube " + yt_vid(arquivo)
-    return os.path.splitext(arquivo)[0]
+    return video_cfg(arquivo).get("titulo") or os.path.splitext(arquivo)[0]
 
 
 def passo_video(arquivo, **extra):
@@ -1720,6 +1720,8 @@ def abrir_youtube(link):
     if janela_protegida():
         raise PermissionError("Evento das 21h (REAPER) em andamento: comandos travados alguns minutos.")
     url, tem_video = _yt_link(link)
+    if ytl_aberto() and YTL["perfil"] == "youtube":
+        raise RuntimeError("A janela de login do YouTube da música está aberta no painel: feche antes de tocar")
     if youtube_aberto():
         cdp("Page.navigate", {"url": url}, sess=YT)
     else:
@@ -1925,7 +1927,10 @@ def fechar_ytt():
 # o login copiado (vídeo com anúncio = não abre). Pelo painel abre esse perfil numa janela no monitor principal do PC
 # e a tela aparece no painel (como a do Vymber) para entrar na conta Premium. Enquanto ela está aberta, vídeo do
 # YouTube no telão não abre (é o mesmo perfil).
+# 17/12/2026: a mesma tela entra também na conta do YouTube da MÚSICA (perfil youtube), que estava logado só no
+# Google e tocava com anúncio. YTL["perfil"] diz qual perfil a janela aberta usa.
 YTL = {"p": None, "ws": None, "alvo": None, "trava": threading.Lock(), "n": 0, "filtro": "", "foto": None, "foto_t": 0.0,
+       "perfil": "telao-youtube",
        "porta": lambda: int((CFG.get("youtube_telao") or {}).get("porta_login") or 9337)}
 YTL_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
 
@@ -1942,7 +1947,11 @@ def ytl_tela(v=None, esperar=0):
     r = tela_remota(YTL, ytl_aberto, v, esperar)
     if r.get("aberto") and not r.get("igual"):
         r = dict(r, conta=ytl_conta())
-    return r
+    return dict(r, perfil="musica" if YTL["perfil"] == "youtube" else "telao")
+
+
+def _ytl_nome():
+    return "da música" if YTL["perfil"] == "youtube" else "do telão"
 
 
 def ytl_conta():
@@ -1961,15 +1970,26 @@ def ytl_acao(c):
     return tela_acao(YTL, ytl_aberto, c, "https://www.youtube.com/")
 
 
-def abrir_ytl():
+def abrir_ytl(perfil=None):
+    pasta = "youtube" if perfil == "musica" else "telao-youtube"
     if ytl_aberto():
-        return {"ok": True}
-    fechar_ytt()  # o mesmo perfil não abre em duas janelas
+        if YTL["perfil"] == pasta:
+            return {"ok": True}
+        raise RuntimeError(f"Feche antes a janela de login do YouTube {_ytl_nome()}")
+    # o mesmo perfil não abre em duas janelas
+    if pasta == "telao-youtube":
+        fechar_ytt()
+    else:
+        if janela_protegida():
+            raise PermissionError("Evento das 21h (REAPER) em andamento: comandos travados alguns minutos.")
+        if youtube_aberto() or (YT["p"] and YT["p"].poll() is None):
+            fechar_youtube()
+    YTL["perfil"] = pasta
     nav = achar_navegador()
     if not nav:
         raise RuntimeError("Não achei o Edge nem o Chrome")
     principal = next((m for m in monitores() if m["principal"]), None) or {"x": 0, "y": 0}
-    args = [nav, f"--app={YTL_URL}", f"--user-data-dir={os.path.join(BASE, 'telao-youtube')}",
+    args = [nav, f"--app={YTL_URL}", f"--user-data-dir={os.path.join(BASE, pasta)}",
             f"--remote-debugging-port={YTL['porta']()}", "--remote-debugging-address=127.0.0.1",
             "--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble", "--noerrdialogs",
             # o monitor principal é o LED: a janela fica atrás do telão (sempre por cima) e continua desenhando para a foto
@@ -1981,7 +2001,7 @@ def abrir_ytl():
         if ytl_aberto():
             break
         time.sleep(0.5)
-    registrar("telão", "Login do YouTube do telão aberto", [])
+    registrar("telão", f"Login do YouTube {_ytl_nome()} aberto", [])
     return {"ok": ytl_aberto()}
 
 
@@ -2001,15 +2021,15 @@ def fechar_ytl():
     if p and p.poll() is None:
         p.terminate()
     YTL["p"], YTL["foto"] = None, None
-    _matar_perfil("telao-youtube")
-    registrar("telão", "Login do YouTube do telão fechado", [])
+    _matar_perfil(YTL["perfil"])
+    registrar("telão", f"Login do YouTube {_ytl_nome()} fechado", [])
     return {"ok": True}
 
 
 def abrir_ytt(t):
     """Abre a página normal do vídeo (o modo "embed" sem site de origem dá erro 153), em tela cheia no monitor do
     LED, atrás do telão. Quando o vídeo já está rodando e os quadros chegando, avisa o telão para mostrar."""
-    if ytl_aberto():
+    if ytl_aberto() and YTL["perfil"] == "telao-youtube":
         raise RuntimeError("a tela de login do YouTube do telão está aberta no painel")
     fechar_ytt()
     YTT["id"] = t["id"]
@@ -3620,7 +3640,7 @@ class Handler(BaseHTTPRequestHandler):
             elif rota == "/api/vymber/acao":
                 return self._json(200, vymber_acao(corpo))
             elif rota == "/api/youtube-telao/abrir":
-                return self._json(200, abrir_ytl())
+                return self._json(200, abrir_ytl((corpo or {}).get("perfil")))
             elif rota == "/api/youtube-telao/fechar":
                 return self._json(200, fechar_ytl())
             elif rota == "/api/youtube-telao/acao":

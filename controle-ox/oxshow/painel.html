@@ -826,8 +826,8 @@
       <button type="submit" class="prim" id="yttRodar">Adicionar à lista</button>
     </form>
     <details id="ytlAvancado" class="ytl">
-      <summary class="vc-sum">Entrar na conta do YouTube do telão</summary>
-      <div class="sub">Abre no PC da academia a janela do YouTube que passa os vídeos do telão e mostra ela aqui. Entre na conta Premium e depois feche. Enquanto ela estiver aberta, vídeo do YouTube não passa no telão.</div>
+      <summary class="vc-sum">Entrar na conta do YouTube (telão e música)</summary>
+      <div class="sub">Abre no PC da academia a janela do YouTube escolhido e mostra ela aqui. Entre na conta Premium e depois feche. Faça uma vez para o telão e uma vez para a música: são duas janelas separadas no PC. Enquanto ela estiver aberta, o YouTube dela não toca.</div>
       <div class="vy">
         <div class="vy-barra">
           <button class="peq" id="ytlVoltar">Voltar</button>
@@ -838,7 +838,7 @@
         </div>
         <div class="vy-tela" id="ytlTela" tabindex="0" aria-label="Janela do YouTube do telão no PC da academia">
           <img id="ytlImg" alt="" draggable="false" hidden>
-          <div class="vy-sem" id="ytlSem"><span id="ytlSemTxt">A janela de login não está aberta</span><button class="prim" id="ytlAbrir">Abrir a janela de login no PC</button></div>
+          <div class="vy-sem" id="ytlSem"><span id="ytlSemTxt">A janela de login não está aberta</span><button class="prim" id="ytlAbrir">Login do YouTube do telão</button><button class="prim" id="ytlAbrirMus">Login do YouTube da música</button></div>
         </div>
         <div class="vy-digitar">
           <input type="password" id="ytlTexto" placeholder="Digitar na janela (clique antes no campo da tela)" autocomplete="off" spellcheck="false">
@@ -1626,7 +1626,7 @@ function renderVideos(){
   const trava = E && E.protegido;
   $("tlVideos").replaceChildren(...(V.length ? V.map(v => {
     const c = Object.assign({tipo: "manual", vezes: 4, som: false}, (D.videos || {})[v.arquivo] || {});
-    const nome = v.youtube ? v.titulo : semExt(v.arquivo);
+    const nome = c.titulo || (v.youtube ? v.titulo : semExt(v.arquivo));
     const trecho = v.youtube && (c.inicio || c.fim) ? "passa de " + segParaTxt(c.inicio || 0) + " até " + (c.fim ? segParaTxt(c.fim) : "o fim") : "";
     const desc = [v.youtube ? "YouTube, sem som" : mb(v.tamanho), trecho || null, c.tipo === "loop" ? "no rodízio da tela padrão" : c.tipo === "vezes"
       ? (v.horarios.length ? (v.proximos.length ? "próximas: " + v.proximos.join(", ") : "já passou todas hoje") + ` · horários: ${v.horarios.join(", ")}` : "academia fechada hoje")
@@ -1648,9 +1648,18 @@ function renderVideos(){
       el("div", {}, el("div", {class: "t"}, nome, v.youtube ? el("span", {class: "tag"}, "YouTube") : "", c.som && !v.youtube ? el("span", {class: "tag som"}, "com som") : "", c.cheia ? el("span", {class: "tag"}, "tela cheia") : "", c.tipo !== "manual" ? el("span", {class: "tag"}, c.tipo === "loop" ? "loop" : c.vezes + "x por dia") : ""),
         el("div", {class: "d"}, desc)),
       el("div", {class: "ctl"}, tipo, c.tipo === "vezes" ? vezes : null, c.tipo === "vezes" ? el("span", {class: "x"}, "vezes") : null, v.youtube ? null : som, ...trechoCampos, cheia, passar,
+        btn("Renomear", () => renomearVideo(v, nome), "peq"),
         v.youtube ? btn("Duplicar", () => duplicarVideo(v.arquivo), "peq") : null,
         btn(v.youtube ? "Tirar" : "Apagar", () => apagarVideo(v.arquivo, v.youtube ? v.titulo : ""), "peq perigo")));
   }) : [el("div", {class: "vazio"}, "Nenhum vídeo ainda. Envie o primeiro acima.")]));
+}
+// nome só para o painel e o registro: o arquivo na pasta continua o mesmo (agenda e horários não se perdem)
+function renomearVideo(v, atual){
+  const novo = prompt("Novo nome do vídeo:", atual);
+  if (novo == null) return;
+  const t = novo.replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!t){ if (v.youtube){ aviso("Digite um nome", true); return; } salvarVideo(v.arquivo, {titulo: ""}); return; }
+  if (t !== atual) salvarVideo(v.arquivo, {titulo: t});
 }
 async function duplicarVideo(arquivo){
   try { await api("/api/videos/duplicar", "POST", {arquivo}); aviso("Duplicado: a cópia está logo abaixo, ajuste o trecho e os horários"); D = await api("/api/dados"); renderDados(); carregarVideos(); }
@@ -2060,6 +2069,7 @@ async function ylAcao(corpo){
   catch(e){ aviso(e.message, true); }
 }
 function ylPos(e){ const r = $("ytlImg").getBoundingClientRect(); return {x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height}; }
+const ylNome = r => r && r.perfil === "musica" ? "YouTube da música" : "YouTube do telão";
 function renderYl(r){
   if (r.igual) return;
   YL = r;
@@ -2067,11 +2077,11 @@ function renderYl(r){
   if (r.aberto && r.foto){
     img.src = `data:image/${r.tipo || "jpeg"};base64,` + r.foto; img.hidden = false;
     $("ytlTela").style.aspectRatio = `${r.largura}/${r.altura}`;
-    $("ytlEnd").textContent = (r.url || "").replace(/^https?:\/\//, "").slice(0, 60) || "YouTube do telão";
+    $("ytlEnd").textContent = (r.url || "").replace(/^https?:\/\//, "").slice(0, 60) || ylNome(r);
   } else {
-    img.hidden = true; $("ytlEnd").textContent = "YouTube do telão";
+    img.hidden = true; $("ytlEnd").textContent = ylNome(r);
     $("ytlSemTxt").textContent = r.aberto ? "Carregando a tela" : "A janela de login não está aberta";
-    $("ytlAbrir").hidden = !!r.aberto;
+    $("ytlAbrir").hidden = $("ytlAbrirMus").hidden = !!r.aberto;
   }
   const c = $("ytlConta");
   c.hidden = !r.aberto || r.conta == null;
@@ -2086,7 +2096,7 @@ function renderYl(r){
     if (ver){
       const v = YL.aberto && YL.foto ? YL.v || "" : "";
       try { renderYl(await api(`/api/youtube-telao/tela?esperar=6&v=${encodeURIComponent(v)}`)); }
-      catch(e){ falhou = true; YL = {aberto: false}; renderYl({aberto: false}); $("ytlSemTxt").textContent = "Sem contato com o PC da academia"; $("ytlAbrir").hidden = true; }
+      catch(e){ falhou = true; YL = {aberto: false}; renderYl({aberto: false}); $("ytlSemTxt").textContent = "Sem contato com o PC da academia"; $("ytlAbrir").hidden = $("ytlAbrirMus").hidden = true; }
     }
     ylJa = false;
     const espera = ver ? (falhou ? 2000 : 60) : 2000;
@@ -2114,14 +2124,16 @@ $("ytlEnter").onclick = () => ylAcao({tipo: "tecla", tecla: "Enter"});
 $("ytlVoltar").onclick = () => ylAcao({tipo: "voltar"});
 $("ytlRecarregar").onclick = () => ylAcao({tipo: "recarregar"});
 $("ytlInicio").onclick = () => ylAcao({tipo: "inicio"});
-$("ytlAbrir").onclick = async () => {
-  $("ytlAbrir").disabled = true; $("ytlSemTxt").textContent = "Abrindo a janela no PC";
-  try { await api("/api/youtube-telao/abrir", "POST", {}); ylJa = true; }
+async function ylAbrir(perfil){
+  $("ytlAbrir").disabled = $("ytlAbrirMus").disabled = true; $("ytlSemTxt").textContent = "Abrindo a janela no PC";
+  try { await api("/api/youtube-telao/abrir", "POST", {perfil}); ylJa = true; }
   catch(e){ aviso(e.message, true); }
-  $("ytlAbrir").disabled = false;
-};
+  $("ytlAbrir").disabled = $("ytlAbrirMus").disabled = false;
+}
+$("ytlAbrir").onclick = () => ylAbrir("telao");
+$("ytlAbrirMus").onclick = () => ylAbrir("musica");
 $("ytlFechar").onclick = async () => {
-  try { await api("/api/youtube-telao/fechar", "POST", {}); aviso("Janela do YouTube do telão fechada"); ylJa = true; }
+  try { await api("/api/youtube-telao/fechar", "POST", {}); aviso("Janela do " + ylNome(YL) + " fechada"); ylJa = true; }
   catch(e){ aviso(e.message, true); }
 };
 // ---------------------------------------------------------- SORTEIO (controle nativo; o OX Show repassa ao servidor do sorteio)
