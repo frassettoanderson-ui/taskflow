@@ -34,9 +34,14 @@
       </div>
       <div class="ev-min"><i></i>${esc(e.ministerio)}${e.funcao ? ' · ' + esc(e.funcao) : ''}</div>
       ${e.equipe ? `<div class="ev-eq">Com ${esc(e.equipe)}</div>` : ''}
-      <div class="ev-acoes">${e.troca
+      <div class="ev-acoes">${e.nao_vai
+        ? `<span class="ev-status nao">✕ Você avisou que não vai${e.troca ? '. Um colega pode assumir.' : ''}</span><button class="ghost pequeno" data-desfazer-nao="${e.id}">Desfazer</button>`
+        : e.troca
         ? `<span class="ev-status">⇄ Troca pedida, esperando alguém assumir</span><button class="ghost pequeno" data-cancelar="${e.troca.id}">Desistir</button>`
-        : `<button class="ev-btn-troca" data-trocar="${e.id}">⇄ Pedir troca</button>`}</div>
+        : `${e.confirmado
+            ? `<span class="ev-status ok">✓ Presença confirmada</span>`
+            : `<button class="ev-btn-confirmar" data-confirmar="${e.id}">✓ Confirmar presença</button>`}
+           <button class="ev-btn-mais" data-mais="${e.id}" aria-label="Mais opções">⋯ Mais</button>`}</div>
     </div>`;
   }
 
@@ -55,8 +60,46 @@
   }
 
   function ligarAcoes(d, recarregar) {
-    app.querySelectorAll('[data-trocar]').forEach((b) => b.addEventListener('click', () => {
-      const e = d.escalas.find((x) => String(x.id) === b.dataset.trocar);
+    const pegar = (id) => d.escalas.find((x) => String(x.id) === String(id));
+    const enviar = async (url, metodo, corpo) => {
+      const r = await api(url, { method: metodo, body: corpo ? JSON.stringify(corpo) : undefined });
+      if (!r.ok) { const x = await r.json().catch(() => ({})); alert(x.erro || 'Não foi possível.'); }
+      recarregar();
+    };
+    app.querySelectorAll('[data-confirmar]').forEach((b) => b.addEventListener('click', () =>
+      enviar(`minha/escalas/${b.dataset.confirmar}/confirmar`, 'POST')));
+    app.querySelectorAll('[data-desfazer-nao]').forEach((b) => b.addEventListener('click', () =>
+      enviar(`minha/escalas/${b.dataset.desfazerNao}/nao-vou`, 'DELETE')));
+    // ⋯ Mais: pedir troca · não vou poder ir · (desfazer confirmação)
+    app.querySelectorAll('[data-mais]').forEach((b) => b.addEventListener('click', () => {
+      const e = pegar(b.dataset.mais), q = quando(e.data, e.hora);
+      const item = (op, ic, tx, sub, cls) => `<button class="op-item ${cls || ''}" data-op="${op}"><span class="op-ic">${ic}</span><span class="op-tx"><b>${tx}</b><small>${sub}</small></span><span class="mm-seta">›</span></button>`;
+      const m = abrirModal(esc(e.titulo), `
+        <p class="desc" style="margin:0 0 10px">${q.semana}, ${q.dia} de ${q.mes}${q.hora ? ' às ' + q.hora : ''} · ${esc(e.ministerio)}${e.funcao ? ' · ' + esc(e.funcao) : ''}</p>
+        <div class="op-lista">
+          ${item('troca', '⇄', 'Pedir troca', 'Você continua escalado até um colega assumir')}
+          ${item('nao', '✕', 'Não vou poder ir', 'Avisa o líder e libera a vaga para um colega', 'perigo')}
+          ${e.confirmado ? item('desconf', '↺', 'Desfazer confirmação', 'Volta para "a confirmar"') : ''}
+        </div>`);
+      m.el.querySelectorAll('[data-op]').forEach((o) => o.addEventListener('click', () => {
+        m.fechar();
+        if (o.dataset.op === 'troca') pedirTroca(e);
+        else if (o.dataset.op === 'desconf') enviar(`minha/escalas/${e.id}/confirmar`, 'DELETE');
+        else {
+          const n = abrirModal('Não vou poder ir', `
+            <p class="desc" style="margin:0 0 12px">O líder fica sabendo, e quem faz a mesma função e está livre pode assumir a sua vaga.</p>
+            <form id="fn" class="form-grid" style="max-width:none">
+              <label>Motivo (opcional)<input type="text" id="n-motivo" maxlength="200" placeholder="Ex.: estou doente"></label>
+              <button type="submit">Avisar que não vou</button>
+            </form>`);
+          n.el.querySelector('#fn').addEventListener('submit', (ev) => {
+            ev.preventDefault(); const motivo = n.el.querySelector('#n-motivo').value; n.fechar();
+            enviar(`minha/escalas/${e.id}/nao-vou`, 'POST', { motivo });
+          });
+        }
+      }));
+    }));
+    function pedirTroca(e) {
       const q = quando(e.data, e.hora);
       const m = abrirModal('Pedir troca', `
         <p class="desc" style="margin:0 0 12px"><b>${esc(e.titulo)}</b>, ${q.semana} ${q.dia} de ${q.mes}${q.hora ? ' às ' + q.hora : ''}, ${esc(e.ministerio)}${e.funcao ? ' · ' + esc(e.funcao) : ''}.<br>
@@ -73,7 +116,7 @@
         if (!r2.ok) { m.el.querySelector('#t-msg').textContent = d2.erro; return; }
         m.fechar(); recarregar();
       });
-    }));
+    }
     app.querySelectorAll('[data-cancelar]').forEach((b) => b.addEventListener('click', async () => {
       if (!confirm('Desistir do pedido de troca? Você continua escalado.')) return;
       await api('minha/trocas/' + b.dataset.cancelar, { method: 'DELETE' }); recarregar();
@@ -163,7 +206,7 @@
         <div class="cu-pct"><b>${pct}%</b><small>${feitos} de ${itens.length}</small></div></div>
       <div class="es-barra ac-barra"><i style="width:${pct}%"></i></div>
       ${corpo || '<p class="vazio">O líder ainda não montou o checklist deste ministério.</p>'}
-      ${c.equipe.length ? `<p class="cu-eq">Equipe: ${c.equipe.map((p) => esc(nomeCurto(p.nome)) + (p.funcao ? ` <span>(${esc(p.funcao)})</span>` : '')).join(', ')}</p>` : ''}
+      ${c.equipe.length ? `<p class="cu-eq">Equipe: ${c.equipe.map((p) => `<span class="${p.confirmado ? 'ok' : p.nao_vai ? 'nao' : ''}">${p.confirmado ? '✓ ' : ''}${esc(nomeCurto(p.nome))}</span>` + (p.funcao ? ` <span>(${esc(p.funcao)})</span>` : '')).join(', ')}</p>` : ''}
     </div>`;
   }
   const nomeCurto = (n) => { const p = String(n || '').trim().split(/\s+/); const f = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); return p.length > 1 ? f(p[0]) + ' ' + f(p[p.length - 1]).charAt(0) + '.' : f(p[0] || ''); };

@@ -405,3 +405,8 @@ CREATE TABLE IF NOT EXISTS checklist_marcas (
   marcado_em TIMESTAMP DEFAULT (NOW() AT TIME ZONE 'America/Sao_Paulo'),   -- hora de Brasília
   PRIMARY KEY (evento_id, item_id)
 );
+
+-- presença na escala (17/12/2026): a pessoa confirma ou avisa que não vai (o líder vê nos dois casos)
+ALTER TABLE escalas ADD COLUMN IF NOT EXISTS confirmado_em TIMESTAMP;
+ALTER TABLE escalas ADD COLUMN IF NOT EXISTS nao_vai_em TIMESTAMP;
+ALTER TABLE escalas ADD COLUMN IF NOT EXISTS nao_vai_motivo VARCHAR(200);

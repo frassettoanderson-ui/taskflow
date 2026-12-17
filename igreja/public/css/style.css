@@ -1087,3 +1087,17 @@ html[data-tema="claro"] .ev-data{ color:color-mix(in srgb, var(--cor) 65%, #000)
 .ck-mom{ margin:14px 0 6px; font-size:.9rem; }
 .ck-g{ margin-bottom:8px; }
 .cu-banner{ width:100%; text-align:left; border:0; font:inherit; cursor:pointer; }
+/* presença na escala */
+.ev-btn-confirmar{ flex:1; }
+.ev-btn-mais{ flex:0 0 auto !important; background:transparent !important; color:var(--text) !important; border:1px solid var(--border) !important; box-shadow:none !important; }
+.ev-btn-mais:hover{ border-color:var(--text) !important; transform:none; }
+.ev-status.ok{ color:var(--verde); }
+.ev-status.nao{ color:var(--vermelho); }
+.chip-pessoa.pr-confirmado{ color:var(--verde); border-color:rgba(74,222,128,.45); background:var(--verde-bg); }
+.chip-pessoa.pr-nao_vai{ color:var(--vermelho); border-color:rgba(248,113,113,.45); background:var(--vermelho-bg); text-decoration:line-through; }
+.pr-legenda{ margin:10px 0 0; font-size:.75rem; color:var(--muted); display:flex; gap:10px; flex-wrap:wrap; }
+.pr-legenda .pr-confirmado{ color:var(--verde); }
+.pr-legenda .pr-nao_vai{ color:var(--vermelho); }
+.cu-eq .ok{ color:var(--verde); opacity:1; }
+.cu-eq .nao{ color:var(--vermelho); opacity:1; text-decoration:line-through; }
+.pr-motivo{ align-self:center; font-size:.75rem; color:var(--muted); font-style:italic; }

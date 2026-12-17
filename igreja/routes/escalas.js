@@ -744,12 +744,14 @@ router.get('/calendario', async (req, res) => {
   const occs = await ocorrencias(igId, ini, fim);
   const ids = occs.filter((o) => o.id).map((o) => o.id);
   const esc = ids.length ? (await db.query(
-    `SELECT s.evento_id, mi.nome AS ministerio, mi.cor, me.nome AS membro
+    `SELECT s.evento_id, mi.nome AS ministerio, mi.cor, me.nome AS membro,
+            CASE WHEN s.nao_vai_em IS NOT NULL THEN 'nao_vai' WHEN s.confirmado_em IS NOT NULL THEN 'confirmado' ELSE '' END AS presenca,
+            s.nao_vai_motivo AS motivo
        FROM escalas s JOIN ministerios mi ON mi.id=s.ministerio_id JOIN membros me ON me.id=s.membro_id
       WHERE s.evento_id = ANY($1) ORDER BY mi.nome, me.nome`, [ids]
   )).rows : [];
   const porEv = {};
-  esc.forEach((r) => (porEv[r.evento_id] = porEv[r.evento_id] || []).push({ ministerio: r.ministerio, cor: r.cor, membro: r.membro }));
+  esc.forEach((r) => (porEv[r.evento_id] = porEv[r.evento_id] || []).push({ ministerio: r.ministerio, cor: r.cor, membro: r.membro, presenca: r.presenca, motivo: r.motivo }));
   const st = await db.query('SELECT status FROM escala_meses WHERE igreja_id=$1 AND mes=$2', [igId, mes]);
   res.json({ mes, status: st.rows[0] ? st.rows[0].status : null, eventos: occs.map((o) => ({ ...o, escalados: o.id ? porEv[o.id] || [] : [] })) });
 });

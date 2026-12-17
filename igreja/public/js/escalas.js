@@ -1451,22 +1451,26 @@
       });
     }
 
+    // nome do escalado com a presença: ✓ confirmou · ✕ não vai · sem marca = ainda não respondeu
+    const chipPresenca = (s) => `<span class="chip-pessoa pr-${s.presenca || 'pend'}" title="${s.presenca === 'confirmado' ? 'Confirmou presença' : s.presenca === 'nao_vai' ? 'Avisou que não vai' + (s.motivo ? ': ' + esc(s.motivo) : '') : 'Ainda não confirmou'}">${s.presenca === 'confirmado' ? '✓ ' : s.presenca === 'nao_vai' ? '✕ ' : ''}${esc(nomeBonito(s.membro))}</span>${s.presenca === 'nao_vai' && s.motivo ? `<span class="pr-motivo">"${esc(s.motivo)}"</span>` : ''}`;
+    const legendaPresenca = '<p class="pr-legenda"><span class="pr-confirmado">✓ confirmou</span> <span class="pr-nao_vai">✕ não vai</span> <span>sem marca: ainda não respondeu</span></p>';
     function verMinisterio(e, nome) {
-      const nomes = e.escalados.filter((s) => s.ministerio === nome).map((s) => s.membro);
+      const lista = e.escalados.filter((s) => s.ministerio === nome);
       abrirModal(esc(nome) + ' — ' + dataBR(e.data), `
         <p class="desc">${tipoTag(e.tipo)} ${esc(e.titulo)}${e.hora ? ' · ' + e.hora : ''}</p>
-        <div class="esc-chips">${nomes.map((n) => `<span class="chip-pessoa">${esc(n)}</span>`).join('') || '<span class="sub-txt">Ninguém escalado neste ministério.</span>'}</div>`);
+        <div class="esc-chips">${lista.map(chipPresenca).join('') || '<span class="sub-txt">Ninguém escalado neste ministério.</span>'}</div>
+        ${lista.length ? legendaPresenca : ''}`);
     }
 
     function verEvento(idx, eventos, aoFechar) {
       const e = eventos[idx];
       const porMin = {};
-      e.escalados.forEach((s) => (porMin[s.ministerio] = porMin[s.ministerio] || { cor: s.cor, nomes: [] }).nomes.push(s.membro));
+      e.escalados.forEach((s) => (porMin[s.ministerio] = porMin[s.ministerio] || { cor: s.cor, nomes: [] }).nomes.push(s));
       const corpo = `
         <p class="desc">${tipoTag(e.tipo)} ${e.fixo_id ? fixoTag : ''} ${dataBR(e.data)}${e.hora ? ' às ' + e.hora : ''}</p>
         ${Object.keys(porMin).length ? Object.entries(porMin).map(([min, o]) =>
           `<div class="esc-min"><div class="esc-min-head"><span class="min-dot" style="background:${esc(o.cor)}"></span> <b>${esc(min)}</b></div>
-           <div class="esc-chips">${o.nomes.map((n) => `<span class="chip-pessoa">${esc(n)}</span>`).join('')}</div></div>`).join('')
+           <div class="esc-chips">${o.nomes.map(chipPresenca).join('')}</div></div>`).join('') + legendaPresenca
           : '<p class="vazio">Ninguém escalado ainda.</p>'}
         <div class="linha ver-acoes" style="margin-top:14px">
           <button id="ver-montar">Montar escala</button>

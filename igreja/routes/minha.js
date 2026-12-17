@@ -53,6 +53,7 @@ router.get('/', async (req, res) => {
             f.nome AS funcao, COALESCE(f.casal,FALSE) AS casal,
             (SELECT string_agg(m2.nome, ', ' ORDER BY m2.nome) FROM escalas s2 JOIN membros m2 ON m2.id=s2.membro_id
               WHERE s2.evento_id=s.evento_id AND s2.ministerio_id=s.ministerio_id AND s2.membro_id<>s.membro_id) AS equipe,
+            to_char(s.confirmado_em,'DD/MM HH24:MI') AS confirmado, (s.nao_vai_em IS NOT NULL) AS nao_vai, s.nao_vai_motivo,
             (SELECT json_build_object('id', t.id, 'status', t.status) FROM escala_trocas t
               WHERE t.escala_id=s.id AND t.status='aberta' LIMIT 1) AS troca
        FROM escalas s JOIN eventos e ON e.id=s.evento_id JOIN ministerios mi ON mi.id=s.ministerio_id
@@ -94,7 +95,8 @@ router.get('/culto', async (req, res) => {
   const cultos = (await db.query(SQL_CULTOS_AGORA + ' ORDER BY data, hora, ministerio', [igId, mid])).rows;
   for (const c of cultos) {
     c.equipe = (await db.query(
-      `SELECT me.id, me.nome, COALESCE(f.nome, s.funcao, '') AS funcao FROM escalas s JOIN membros me ON me.id=s.membro_id
+      `SELECT me.id, me.nome, COALESCE(f.nome, s.funcao, '') AS funcao, (s.confirmado_em IS NOT NULL) AS confirmado,
+              (s.nao_vai_em IS NOT NULL) AS nao_vai FROM escalas s JOIN membros me ON me.id=s.membro_id
          LEFT JOIN funcoes f ON f.id=s.funcao_id WHERE s.evento_id=$1 AND s.ministerio_id=$2 ORDER BY f.nome, me.nome`,
       [c.evento_id, c.ministerio_id])).rows;
     const eu_ = c.equipe.find((p) => p.id === mid);
@@ -152,6 +154,51 @@ router.put('/cadastro', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ── Presença: confirmar / avisar que não vai ──
+async function minhaEscalaFutura(req, id) {
+  const r = await db.query(
+    `SELECT s.id, s.evento_id, s.funcao_id, e.data >= CURRENT_DATE AS futura
+       FROM escalas s JOIN eventos e ON e.id=s.evento_id WHERE s.id=$1 AND s.membro_id=$2 AND s.igreja_id=$3`,
+    [id, eu(req), ig(req)]);
+  return r.rows[0];
+}
+router.post('/escalas/:id/confirmar', async (req, res) => {
+  const s = await minhaEscalaFutura(req, req.params.id);
+  if (!s) return res.status(404).json({ erro: 'Escala não encontrada' });
+  if (!s.futura) return res.status(400).json({ erro: 'Esta data já passou.' });
+  await db.query(`UPDATE escalas SET confirmado_em=NOW() AT TIME ZONE 'America/Sao_Paulo', nao_vai_em=NULL, nao_vai_motivo=NULL WHERE id=$1`, [s.id]);
+  await db.query(`UPDATE escala_trocas SET status='cancelada' WHERE escala_id=$1 AND status='aberta'`, [s.id]);
+  res.json({ ok: true });
+});
+router.delete('/escalas/:id/confirmar', async (req, res) => {
+  const s = await minhaEscalaFutura(req, req.params.id);
+  if (!s) return res.status(404).json({ erro: 'Escala não encontrada' });
+  await db.query('UPDATE escalas SET confirmado_em=NULL WHERE id=$1', [s.id]);
+  res.json({ ok: true });
+});
+// não vou: o líder vê, e o pedido fica aberto para um colega da mesma função assumir
+router.post('/escalas/:id/nao-vou', async (req, res) => {
+  const s = await minhaEscalaFutura(req, req.params.id);
+  if (!s) return res.status(404).json({ erro: 'Escala não encontrada' });
+  if (!s.futura) return res.status(400).json({ erro: 'Esta data já passou.' });
+  const motivo = String(req.body.motivo || '').trim().slice(0, 200);
+  await db.query(`UPDATE escalas SET nao_vai_em=NOW() AT TIME ZONE 'America/Sao_Paulo', nao_vai_motivo=$2, confirmado_em=NULL WHERE id=$1`, [s.id, motivo]);
+  const ja = await db.query(`SELECT 1 FROM escala_trocas WHERE escala_id=$1 AND status='aberta'`, [s.id]);
+  if (!ja.rows.length) {
+    await db.query(
+      `INSERT INTO escala_trocas (igreja_id, escala_id, solicitante_id, evento_id, funcao_id, motivo) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [ig(req), s.id, eu(req), s.evento_id, s.funcao_id, motivo || 'Não vai poder ir']);
+  }
+  res.json({ ok: true });
+});
+router.delete('/escalas/:id/nao-vou', async (req, res) => {
+  const s = await minhaEscalaFutura(req, req.params.id);
+  if (!s) return res.status(404).json({ erro: 'Escala não encontrada' });
+  await db.query('UPDATE escalas SET nao_vai_em=NULL, nao_vai_motivo=NULL WHERE id=$1', [s.id]);
+  await db.query(`UPDATE escala_trocas SET status='cancelada' WHERE escala_id=$1 AND status='aberta'`, [s.id]);
+  res.json({ ok: true });
+});
+
 // Pedir troca de uma escala minha
 router.post('/trocas', async (req, res) => {
   const igId = ig(req), mid = eu(req);
@@ -189,10 +236,11 @@ router.post('/trocas/:id/assumir', async (req, res) => {
          FROM escala_trocas t JOIN escalas s ON s.id=t.escala_id JOIN membros sol ON sol.id=t.solicitante_id
          JOIN membros me ON me.id=$2 WHERE t.id=$1 AND t.status='aberta' FOR UPDATE OF t`, [req.params.id, mid])).rows[0];
     if (!t) { await client.query('ROLLBACK'); return res.status(409).json({ erro: 'Alguém assumiu antes de você.' }); }
-    await client.query('UPDATE escalas SET membro_id=$1, auto=FALSE WHERE id=$2', [mid, t.escala_id]);
+    const LIMPA = ', confirmado_em=NULL, nao_vai_em=NULL, nao_vai_motivo=NULL';
+    await client.query('UPDATE escalas SET membro_id=$1, auto=FALSE' + LIMPA + ' WHERE id=$2', [mid, t.escala_id]);
     if (ok.rows[0].casal && t.sol_conj && t.meu_conj) {
       await client.query(
-        'UPDATE escalas SET membro_id=$1, auto=FALSE WHERE evento_id=$2 AND ministerio_id=$3 AND membro_id=$4',
+        'UPDATE escalas SET membro_id=$1, auto=FALSE' + LIMPA + ' WHERE evento_id=$2 AND ministerio_id=$3 AND membro_id=$4',
         [t.meu_conj, t.ev, t.mn, t.sol_conj]);
     }
     await client.query(`UPDATE escala_trocas SET status='feita', substituto_id=$1, feito_em=NOW() WHERE id=$2`, [mid, t.id]);
