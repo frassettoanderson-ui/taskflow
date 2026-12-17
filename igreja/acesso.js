@@ -31,4 +31,13 @@ async function meusMinisterios(u) {
   return rows.map((r) => r.ministerio_id);
 }
 
-module.exports = { PAPEIS, total, papel, permitir, meusMinisterios };
+// A partir do dia 15, o mês seguinte abre sozinho para todos marcarem os dias (o pastor ainda pode liberar antes).
+async function abrirMesAuto(igrejaId) {
+  await db.query(
+    `INSERT INTO escala_meses (igreja_id, mes, status, liberado_por)
+     SELECT $1, to_char((NOW() AT TIME ZONE 'America/Sao_Paulo')::date + INTERVAL '1 month', 'YYYY-MM'), 'aberto', 'automático (dia 15)'
+      WHERE EXTRACT(DAY FROM (NOW() AT TIME ZONE 'America/Sao_Paulo')) >= 15
+     ON CONFLICT (igreja_id, mes) DO NOTHING`, [igrejaId]);
+}
+
+module.exports = { PAPEIS, total, papel, permitir, meusMinisterios, abrirMesAuto };

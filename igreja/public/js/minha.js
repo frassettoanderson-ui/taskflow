@@ -90,14 +90,17 @@
   // ─── Início ───
   VIEWS.minha = async () => {
     const d = await carregar(); if (!d) return;
-    const linkDias = 'disponibilidade.html?t=' + encodeURIComponent(d.membro.escala_token);
+    if (!d.membro.cadastro_ok) { navegar('minha-perfil'); return; }
+    const linkDias = 'disponibilidade.html?app=1&t=' + encodeURIComponent(d.membro.escala_token);
     const primeiro = d.membro.nome.trim().split(/\s+/)[0];
     const primeiroNome = primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase();
 
-    const avisos = d.meses.map((m) => `
-      <a class="mi-aviso ${m.respondeu ? 'ok' : ''}" href="${linkDias}" target="_blank" rel="noopener">
-        <span class="mi-aviso-ic">${m.respondeu ? '✓' : '!'}</span>
-        <span><b>Escala de ${esc(nomeMes(m.mes))}</b><br>${m.respondeu ? 'Você já marcou seus dias. Toque para mudar.' : 'Marque os dias em que você pode servir.'}</span>
+    // botão em destaque: só enquanto a pessoa não escolheu as datas do mês aberto
+    const avisos = d.meses.filter((m) => !m.respondeu).map((m) => `
+      <a class="btn-datas" href="${linkDias}">
+        <span class="btn-datas-ic">📅</span>
+        <span><b>Selecionar datas disponíveis</b><small>Escala de ${esc(nomeMes(m.mes))}: marque os dias em que você pode servir</small></span>
+        <span class="mm-seta">›</span>
       </a>`).join('');
 
     const [prox, ...depois] = d.escalas;
@@ -130,21 +133,45 @@
     ligarAcoes(d, VIEWS['minha-trocas']);
   };
 
-  // ─── Meu cadastro ───
+  // ─── Meu cadastro (no 1º acesso a pessoa finaliza aqui) ───
   VIEWS['minha-perfil'] = async () => {
     const d = await carregar(); if (!d) return;
-    const linkDias = 'disponibilidade.html?t=' + encodeURIComponent(d.membro.escala_token);
+    const m = d.membro, pendente = !m.cadastro_ok;
+    const linkDias = 'disponibilidade.html?app=1&t=' + encodeURIComponent(m.escala_token);
+    const nomeBom = m.nome === m.nome.toUpperCase() ? m.nome.toLowerCase().replace(/(^|\s)(\S)/g, (x, a, b) => a + b.toUpperCase()).replace(/ (Da|De|Do|Das|Dos|E) /g, (x) => x.toLowerCase()) : m.nome;
+    titulo.textContent = 'Meu cadastro';
     app.innerHTML = `
+      ${pendente ? `<div class="mi-ola"><h2>Bem-vindo(a)!</h2><p class="desc" style="margin:0">Antes de começar, confira e complete seus dados.</p></div>` : ''}
       <div class="painel">
-        <div class="mi-cad">
-          <div><span>Nome</span><b>${esc(d.membro.nome)}</b></div>
-          <div><span>Telefone</span><b>${esc(d.membro.telefone || '—')}</b></div>
-          <div><span>Nascimento</span><b>${dataBR(d.membro.nasc) || '—'}</b></div>
-          <div><span>Cônjuge</span><b>${esc(d.membro.conjuge || '—')}</b></div>
-          <div><span>Ministérios</span><b>${d.ministerios.map((m) => esc(m.nome)).join(', ') || '—'}</b></div>
-        </div>
-        <p class="desc">Algum dado errado? Fale com o seu líder ou com o pastor.</p>
+        <form id="fc" class="form-grid" style="max-width:none">
+          <label>Nome completo *<input type="text" id="c-nome" value="${esc(nomeBom)}" required></label>
+          <label>Telefone<input type="text" value="${esc(m.telefone || '')}" disabled><small class="sub-txt">É o seu login. Para trocar, fale com o seu líder.</small></label>
+          <div class="linha">
+            <label class="cresce">Nascimento *<input type="date" id="c-nasc" value="${esc(m.nasc || '')}" required></label>
+            <label class="cresce">Sexo *<select id="c-sexo" required><option value="">—</option><option value="M" ${m.sexo === 'M' ? 'selected' : ''}>Masculino</option><option value="F" ${m.sexo === 'F' ? 'selected' : ''}>Feminino</option></select></label>
+          </div>
+          <label>Bairro<input type="text" id="c-end" value="${esc(m.endereco || '')}"></label>
+          <div class="mi-cad"><div><span>Cônjuge</span><b>${esc(m.conjuge || '—')}</b></div>
+            <div><span>Ministérios</span><b>${d.ministerios.map((x) => esc(x.nome)).join(', ') || '—'}</b></div></div>
+          <label class="check-linha"><input type="checkbox" id="c-ok" ${pendente ? '' : 'checked'} required> <span>Li e aceito a <a href="privacidade.html" target="_blank" style="color:inherit;text-decoration:underline">Política de Privacidade</a></span></label>
+          <button type="submit">${pendente ? 'Finalizar cadastro' : 'Salvar'}</button>
+          <p id="c-msg" class="erro"></p>
+        </form>
       </div>
-      <a class="mi-aviso" href="${linkDias}" target="_blank" rel="noopener"><span class="mi-aviso-ic">🗓</span><span><b>Meus dias</b><br>Marcar ou mudar os dias em que posso servir.</span></a>`;
+      ${pendente ? '' : `<a class="mi-aviso troca" href="${linkDias}"><span class="mi-aviso-ic">📅</span><span><b>Meus dias</b><br>Mudar os dias em que posso servir.</span></a>`}`;
+    document.getElementById('fc').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const r = await api('minha/cadastro', { method: 'PUT', body: JSON.stringify({
+        nome: document.getElementById('c-nome').value,
+        data_nascimento: document.getElementById('c-nasc').value,
+        sexo: document.getElementById('c-sexo').value,
+        endereco: document.getElementById('c-end').value,
+        consentimento: document.getElementById('c-ok').checked,
+      }) });
+      const x = await r.json();
+      if (!r.ok) { document.getElementById('c-msg').textContent = x.erro; return; }
+      if (USUARIO) USUARIO.cadastro_ok = true;
+      navegar('minha'); window.scrollTo(0, 0);
+    });
   };
 })();

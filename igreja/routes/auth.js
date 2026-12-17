@@ -125,6 +125,12 @@ router.get('/me', async (req, res) => {
   const { papel, meusMinisterios } = require('../acesso');
   u.acesso = papel(u);                                     // total | financeiro | lider | membro
   u.lider_de = u.acesso === 'lider' ? await meusMinisterios(u) : [];
+  // cadastro finalizado? (a pessoa confirmou os dados e aceitou a política de privacidade)
+  u.cadastro_ok = true;
+  if (u.membro_id) {
+    const c = await db.query('SELECT consentimento_em IS NOT NULL AS ok FROM membros WHERE id=$1', [u.membro_id]);
+    u.cadastro_ok = !c.rows.length || c.rows[0].ok;
+  }
   res.json({ usuario: u });
 });
 

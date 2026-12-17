@@ -2218,12 +2218,15 @@ function marcarAniversarioNoMenu(qtd) {
   if (menuEsc && (total || acesso === 'lider')) menuEsc.style.display = '';
   initShell();
   montarTabbar({ total, acesso, escalas: true, membro: !!me.usuario.membro_id });
-  const inicio = (total || acesso === 'financeiro') ? 'dashboard'
+  // 1º acesso de líder/membro: primeiro finaliza o cadastro
+  const cadastroPendente = me.usuario.membro_id && !me.usuario.cadastro_ok && (acesso === 'lider' || acesso === 'membro');
+  const inicio = cadastroPendente ? 'minha-perfil'
+    : (total || acesso === 'financeiro') ? 'dashboard'
     : acesso === 'lider' ? 'escalas-escalar'
     : me.usuario.membro_id ? 'minha' : 'membro-consultar';
   navegar(inicio);
-  if (me.usuario.senha_provisoria) trocaSenhaObrigatoria(() => versiculoDoDia());
-  else versiculoDoDia();
+  if (me.usuario.senha_provisoria) trocaSenhaObrigatoria(() => { if (!cadastroPendente) versiculoDoDia(); });
+  else if (!cadastroPendente) versiculoDoDia();
 
   if (!(total || acesso === 'financeiro' || acesso === 'lider')) return;
   try {

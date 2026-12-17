@@ -11,6 +11,7 @@ router.use((req, res, next) => {
   next();
 });
 const eu = (req) => req.session.usuario.membro_id;
+const { abrirMesAuto } = require('../acesso');
 const ig = (req) => req.session.usuario.igreja_id;
 
 // Pedidos de troca abertos que EU posso assumir: mesma função e ministério, livre no dia;
@@ -35,9 +36,10 @@ const SQL_PARA_MIM = `
 
 router.get('/', async (req, res) => {
   const igId = ig(req), mid = eu(req);
+  await abrirMesAuto(igId);
   const m = await db.query(
     `SELECT me.id, me.nome, me.telefone, to_char(me.data_nascimento,'YYYY-MM-DD') AS nasc, me.endereco, me.escala_token,
-            c.nome AS conjuge
+            me.sexo, (me.consentimento_em IS NOT NULL) AS cadastro_ok, c.nome AS conjuge
        FROM membros me LEFT JOIN membros c ON c.id=me.conjuge_id WHERE me.id=$1 AND me.igreja_id=$2`, [mid, igId]);
   if (!m.rows.length) return res.status(404).json({ erro: 'Cadastro não encontrado' });
   const membro = m.rows[0];
@@ -65,6 +67,24 @@ router.get('/', async (req, res) => {
       WHERE mm.membro_id=$1 ORDER BY mi.nome`, [mid])).rows;
   const paraMim = (await db.query(SQL_PARA_MIM + ' ORDER BY e.data', [igId, mid])).rows;
   res.json({ membro, escalas, meses, ministerios, trocas_para_mim: paraMim });
+});
+
+// Finalizar / atualizar o próprio cadastro (1º acesso). O telefone é o login: não muda por aqui.
+router.put('/cadastro', async (req, res) => {
+  const igId = ig(req), mid = eu(req);
+  const nome = String(req.body.nome || '').trim().slice(0, 150);
+  const endereco = String(req.body.endereco || '').trim().slice(0, 200);
+  const nasc = /^\d{4}-\d{2}-\d{2}$/.test(req.body.data_nascimento || '') ? req.body.data_nascimento : null;
+  const sexo = ['M', 'F'].includes(req.body.sexo) ? req.body.sexo : null;
+  if (nome.length < 3) return res.status(400).json({ erro: 'Informe o seu nome completo.' });
+  if (!nasc) return res.status(400).json({ erro: 'Informe a data de nascimento.' });
+  if (!sexo) return res.status(400).json({ erro: 'Informe o sexo.' });
+  if (!req.body.consentimento) return res.status(400).json({ erro: 'É necessário aceitar a Política de Privacidade.' });
+  await db.query(
+    `UPDATE membros SET nome=$1, endereco=$2, data_nascimento=$3, sexo=$4,
+            consentimento_em=COALESCE(consentimento_em, NOW()), cadastro_pendente=FALSE
+      WHERE id=$5 AND igreja_id=$6`, [nome, endereco, nasc, sexo, mid, igId]);
+  res.json({ ok: true });
 });
 
 // Pedir troca de uma escala minha

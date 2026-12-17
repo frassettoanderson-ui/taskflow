@@ -8,7 +8,7 @@ const ig = (req) => req.session.usuario.igreja_id;
 
 // ── Acesso ──
 // pastor/admin: tudo. líder: só os ministérios em que é ★ líder (req.escopo = [ids]).
-const { papel, meusMinisterios } = require('../acesso');
+const { papel, meusMinisterios, abrirMesAuto } = require('../acesso');
 router.use(async (req, res, next) => {
   try {
     req.escopo = papel(req.session.usuario) === 'lider' ? await meusMinisterios(req.session.usuario) : null;
@@ -896,6 +896,7 @@ async function dadosDoMes(igId, mes, escopo) {
 }
 
 router.get('/meses/:mes', async (req, res) => {
+  await abrirMesAuto(ig(req));
   const igId = ig(req), mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
   const { st, occs, pessoas, resp, dias } = await dadosDoMes(igId, mes, req.escopo);
