@@ -1041,3 +1041,15 @@ html[data-tema="claro"] .ev-data{ color:color-mix(in srgb, var(--cor) 65%, #000)
 .check-linha small{ font-weight:400; margin-top:2px; }
 /* toque no celular não deixa o botão "aceso" */
 @media (hover:none){ button:hover, button.ghost:hover{ transform:none; } }
+
+/* Escalar › acompanhamento das datas */
+.ac-topo{ display:flex; align-items:flex-end; justify-content:space-between; gap:12px; }
+.ac-num{ display:block; font-size:1.6rem; line-height:1.15; }
+.ac-num small{ font-size:.9rem; font-weight:500; color:var(--muted); }
+.ac-pct{ font-size:1.1rem; font-weight:800; color:var(--amarelo); }
+.ac-pct.ok{ color:var(--verde); }
+.ac-barra{ height:12px; margin:8px 0 14px; }
+.ac-mins{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:4px 16px; margin-bottom:12px; }
+.ac-min{ display:grid; grid-template-columns:1fr auto; align-items:center; font-size:.88rem; }
+.ac-min .es-barra{ grid-column:1 / -1; height:6px; margin:4px 0 6px; }
+.mm-item .st, .mm-item > .sub-txt{ flex-shrink:0; }

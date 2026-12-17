@@ -987,20 +987,24 @@
             : '<p class="sub-txt">Quem libera o mês é o pastor. Assim que ele liberar, você acompanha aqui quem já marcou.</p>'}
         </div>`;
       } else {
+        // acompanhamento: quem já escolheu as datas e quem falta (a escala só gera com todos)
+        const pct = total ? Math.round(resp / total * 100) : 0;
+        const porMin = {};
+        d.pessoas.forEach((p) => p.ministerios.forEach((mi) => {
+          const x = porMin[mi.id] = porMin[mi.id] || { nome: mi.nome, cor: mi.cor, t: 0, r: 0 };
+          x.t++; if (p.respondeu) x.r++;
+        }));
+        const mins = Object.values(porMin).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
         html += `<div class="painel">
-          <div class="cfg-topo"><h2>Quem já marcou os dias</h2><span class="cfg-total">${resp} de ${total}</span></div>
-          <div class="es-barra"><i style="width:${total ? Math.round(resp / total * 100) : 0}%"></i></div>
-          <p class="desc">Mande o link para quem falta. Se alguém não vai servir neste mês, marque <b>“não vai servir”</b> para não travar a escala.</p>
-          ${tabela(d.pessoas.slice().sort((a, b) => a.respondeu - b.respondeu || a.nome.localeCompare(b.nome)), [
-            ['Nome', (p) => `<b>${esc(p.nome)}</b>${p.cadastro_pendente ? ' <span class="tag-pendente">cadastro pendente</span>' : ''}`],
-            ['Ministérios', (p) => p.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join(' ')],
-            ['Dias', (p) => p.respondeu ? (p.pelo_lider ? '<span class="sub-txt">não vai servir</span>' : `<span class="st st-ok">✓ ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`) : '<span class="st st-aberto">aguardando</span>'],
-            ...(gerado ? [['No mês', (p) => `<b>${p.escalas}</b> ${p.escalas === 1 ? 'vez' : 'vezes'}`]] : []),
-            ['', (p) => `<button class="acao-link" data-eslink="${p.id}">🔗 Link</button>
-                         ${p.respondeu ? '' : `<button class="acao-link" data-semdias="${p.id}">não vai servir</button>`}`],
-          ], 'Ninguém nos ministérios destes cultos.')}
-        </div>
-        <div class="painel es-centro">
+          <div class="ac-topo"><div><span class="sub-txt">Datas de ${nomeMes}</span><b class="ac-num">${resp} <small>de ${total} escolheram</small></b></div>
+            <span class="ac-pct ${faltam ? '' : 'ok'}">${pct}%</span></div>
+          <div class="es-barra ac-barra"><i style="width:${pct}%"></i></div>
+          ${mins.length > 1 ? `<div class="ac-mins">${mins.map((m) => `<div class="ac-min"><span><span class="min-dot" style="background:${esc(m.cor)}"></span> ${esc(m.nome)}</span><span class="sub-txt">${m.r}/${m.t}</span>
+            <div class="es-barra"><i style="width:${m.t ? Math.round(m.r / m.t * 100) : 0}%;background:${esc(m.cor)}"></i></div></div>`).join('')}</div>` : ''}
+          <div id="ac-filtros" class="pilulas-filtro"></div>
+          <div id="ac-lista" class="mm-lista"></div>
+        </div>`;
+        html += `<div class="painel es-centro">
           ${faltam
             ? `<button id="es-gerar" disabled>⚡ Gerar escala de ${nomeMes}</button><p class="sub-txt">Libera quando todos marcarem · ${faltam === 1 ? 'falta 1 pessoa' : 'faltam ' + faltam + ' pessoas'}</p>`
             : `<button id="es-gerar">${gerado ? '↻ Gerar de novo' : '⚡ Gerar escala de ' + nomeMes}</button>
@@ -1049,19 +1053,53 @@
         const x = await r.json(); if (!r.ok) { alert(x.erro || 'Erro'); bl.disabled = false; return; }
         carregar();
       });
-      document.querySelectorAll('[data-eslink]').forEach((b) => b.addEventListener('click', async () => {
-        const p = d.pessoas.find((x) => String(x.id) === b.dataset.eslink);
-        const r = await api('escalas/membros/' + p.id + '/token', { method: 'POST' });
-        const x = await r.json(); if (!r.ok) { alert('Erro ao gerar link'); return; }
-        mostrarLink(p.nome, new URL('disponibilidade.html?t=' + x.token, location.href).href, p.telefone,
-          `Oi, ${p.nome.split(' ')[0]}! As escalas de ${nomeMes} estão abertas. Marque aqui os dias em que você pode servir: ${new URL('disponibilidade.html?t=' + x.token, location.href).href}`);
-      }));
-      document.querySelectorAll('[data-semdias]').forEach((b) => b.addEventListener('click', async () => {
-        const p = d.pessoas.find((x) => String(x.id) === b.dataset.semdias);
-        if (!confirm(`Marcar que ${p.nome} não vai servir em ${nomeMes}?`)) return;
-        await api('escalas/meses/' + mes + '/sem-dias/' + p.id, { method: 'POST' });
-        carregar();
-      }));
+      // lista de acompanhamento (filtro Faltam / Já escolheram) — tocar na pessoa abre as opções
+      const lista = document.getElementById('ac-lista');
+      if (lista) {
+        const ini = (n) => { const p = nomeBonito(n).split(' ').filter((x) => x.length > 2); return ((p[0] || n)[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
+        const faltamL = d.pessoas.filter((p) => !p.respondeu), jaL = d.pessoas.filter((p) => p.respondeu);
+        let filtro = faltamL.length ? 'faltam' : 'ja';
+        const status = (p) => !p.respondeu ? '<span class="st st-aberto">falta</span>'
+          : p.pelo_lider ? '<span class="sub-txt">não vai servir</span>'
+          : `<span class="st st-ok">✓ ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`;
+        const desenhar = () => {
+          document.getElementById('ac-filtros').innerHTML =
+            `<button class="pilula ${filtro === 'faltam' ? 'ativa' : ''}" data-f="faltam">Faltam · ${faltamL.length}</button>
+             <button class="pilula ${filtro === 'ja' ? 'ativa' : ''}" data-f="ja">Já escolheram · ${jaL.length}</button>`;
+          const arr = (filtro === 'faltam' ? faltamL : jaL).slice().sort((a, b) => nomeBonito(a.nome).localeCompare(nomeBonito(b.nome), 'pt-BR'));
+          lista.innerHTML = arr.length ? arr.map((p) => `<button class="mm-item" data-p="${p.id}">
+              <span class="mm-av" style="--cor:${esc((p.ministerios[0] || {}).cor || '#888')}">${esc(ini(p.nome))}</span>
+              <span class="mm-txt"><b>${esc(nomeBonito(p.nome))}</b><small>${p.ministerios.map((mi) => esc(mi.nome)).join(' · ')}${p.cadastro_pendente ? ' · cadastro pendente' : ''}</small></span>
+              ${status(p)}<span class="mm-seta">›</span></button>`).join('')
+            : `<p class="vazio">${filtro === 'faltam' ? '🎉 Todos já escolheram as datas.' : 'Ninguém escolheu ainda.'}</p>`;
+          document.querySelectorAll('#ac-filtros [data-f]').forEach((b) => b.addEventListener('click', () => { filtro = b.dataset.f; desenhar(); }));
+          lista.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => opcoesPessoa(d.pessoas.find((x) => String(x.id) === b.dataset.p))));
+        };
+        desenhar();
+      }
+      function opcoesPessoa(p) {
+        const nome = nomeBonito(p.nome);
+        const fmt = (k) => { const dt = new Date(k.slice(0, 10) + 'T12:00'); return `${DIAS[dt.getDay()]} ${dt.getDate()}${k.length > 10 ? ' · ' + k.slice(11) : ''}`; };
+        const item = (acao, ic, tx, sub) => `<button class="op-item" data-op="${acao}"><span class="op-ic">${ic}</span><span class="op-tx"><b>${tx}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="mm-seta">›</span></button>`;
+        const corpo = (!p.respondeu ? '<p class="desc" style="margin-top:0">Ainda não escolheu as datas.</p>'
+            : p.pelo_lider ? '<p class="desc" style="margin-top:0">Marcado que não vai servir neste mês.</p>'
+            : `<p class="desc" style="margin-top:0">Pode servir em:</p><div class="esc-chips" style="margin-bottom:12px">${p.datas.map((k) => `<span class="chip-pessoa">${fmt(k)}</span>`).join('')}</div>`)
+          + (!p.respondeu ? item('lembrar', '💬', 'Lembrar pelo WhatsApp', 'manda o link pra escolher as datas') + item('semdias', '🚫', 'Não vai servir este mês', 'conta como respondido') : '');
+        const m = abrirModal(nome, corpo);
+        const bt = (op) => m.el.querySelector(`[data-op="${op}"]`);
+        if (bt('lembrar')) bt('lembrar').addEventListener('click', async () => {
+          const r = await api('escalas/membros/' + p.id + '/token', { method: 'POST' });
+          const x = await r.json(); if (!r.ok) { alert('Erro ao gerar link'); return; }
+          const url = new URL('disponibilidade.html?t=' + x.token, location.href).href;
+          m.fechar();
+          mostrarLink(p.nome, url, p.telefone, `Oi, ${nome.split(' ')[0]}! As escalas de ${nomeMes} estão abertas. Escolha aqui os dias em que você pode servir: ${url}`);
+        });
+        if (bt('semdias')) bt('semdias').addEventListener('click', async () => {
+          if (!confirm(`Marcar que ${nome} não vai servir em ${nomeMes}?`)) return;
+          await api('escalas/meses/' + mes + '/sem-dias/' + p.id, { method: 'POST' });
+          m.fechar(); carregar();
+        });
+      }
       const bg = document.getElementById('es-gerar');
       if (bg && !bg.disabled) bg.addEventListener('click', async () => {
         if (gerado && !confirm('Gerar de novo? O que foi gerado automático é refeito; o que você escalou na mão fica.')) return;

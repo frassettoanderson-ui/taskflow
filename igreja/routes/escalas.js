@@ -933,7 +933,7 @@ router.get('/meses/:mes', async (req, res) => {
     pessoas: pessoas.map((p) => ({
       id: p.id, nome: p.nome, telefone: p.telefone, ministerios: p.ministerios, cadastro_pendente: p.cadastro_pendente,
       respondeu: !!resp[p.id], pelo_lider: !!(resp[p.id] && resp[p.id].pelo_lider),
-      dias: new Set((dias[p.id] || []).map((d) => d.slice(0, 10))).size, escalas: qtdNoMes[p.id] || 0,
+      dias: new Set((dias[p.id] || []).map((d) => d.slice(0, 10))).size, datas: (dias[p.id] || []).sort(), escalas: qtdNoMes[p.id] || 0,
     })),
   });
 });
