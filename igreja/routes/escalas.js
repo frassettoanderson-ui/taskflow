@@ -999,6 +999,7 @@ router.get('/meses/:mes', async (req, res) => {
   await abrirMesAuto(ig(req));
   const igId = ig(req), mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
+  await gerarAutoSeCompleto(igId, mes);   // rede de segurança: se já está tudo respondido, gera agora
   const { st, occs, pessoas, resp, dias, bloqMes } = await dadosDoMes(igId, mes, req.escopo);
   const motivos = {};
   if (pessoas.length) (await db.query(
@@ -1021,8 +1022,21 @@ router.get('/meses/:mes', async (req, res) => {
         WHERE e.igreja_id=$1 AND e.data BETWEEN $2 AND $3 AND s.auto AND s.ministerio_id = ANY($4) LIMIT 1`, [igId, ini, fim, req.escopo]);
     if (g.rows.length) status = 'escalado';
   }
+  // andamento da igreja toda (o líder espera os outros ministérios antes da escala sair)
+  let geral = null;
+  {
+    const g = req.escopo ? await dadosDoMes(igId, mes, null) : { pessoas, resp, bloqMes };
+    const at = g.pessoas.filter((p) => !g.bloqMes(p.id));
+    const porMin = {};
+    at.forEach((p) => p.ministerios.forEach((mi) => {
+      const x = porMin[mi.id] = porMin[mi.id] || { id: mi.id, nome: mi.nome, cor: mi.cor, t: 0, r: 0 };
+      x.t++; if (g.resp[p.id]) x.r++;
+    }));
+    geral = { total: at.length, resp: at.filter((p) => g.resp[p.id]).length,
+      ministerios: Object.values(porMin).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')) };
+  }
   res.json({
-    mes, status,
+    mes, status, geral, gerado_em_geral: st ? st.gerado_em : null, status_geral: st ? st.status : 'fechado',
     liberado_por: st ? st.liberado_por : '', liberado_em: st ? st.liberado_em : null, gerado_em: st ? st.gerado_em : null,
     pode_liberar: podeLiberar(req.session.usuario),
     lider: !!req.escopo,
@@ -1075,6 +1089,7 @@ router.put('/membros/:id/bloqueio', async (req, res) => {
     `DELETE FROM escalas s USING eventos e WHERE s.evento_id=e.id AND s.igreja_id=$1 AND s.membro_id=$2 AND ${periodo}`,
     [igId, mid, de, ate]);
   res.json({ ok: true, tirado_de: saiu.rowCount });
+  gerarAutoMesesAbertos(ig(req));   // o bloqueado pode ter sido o último que faltava
 });
 router.delete('/membros/:id/bloqueio', async (req, res) => {
   const igId = ig(req), mid = Number(req.params.id);
@@ -1096,14 +1111,41 @@ router.post('/meses/:mes/sem-dias/:membro', async (req, res) => {
     `INSERT INTO disponibilidade_respostas (igreja_id, membro_id, mes, pelo_lider) VALUES ($1,$2,$3,TRUE)
      ON CONFLICT (membro_id, mes) DO UPDATE SET pelo_lider=TRUE, respondido_em=NOW()`, [igId, req.params.membro, mes]
   );
-  res.json({ ok: true });
+  const gerou = await gerarAutoSeCompleto(igId, mes);
+  res.json({ ok: true, gerou });
 });
 
 // Gera a escala do mês inteiro (refaz só o que foi gerado automático; o manual fica)
 router.post('/meses/:mes/gerar', async (req, res) => {
-  const igId = ig(req), mes = req.params.mes;
-  if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
-  const sc = req.escopo;
+  if (!mesValido(req.params.mes)) return res.status(400).json({ erro: 'Mês inválido' });
+  const r = await gerarMes(ig(req), req.params.mes, req.escopo);
+  res.status(r.code).json(r.json);
+});
+
+// Geração automática: quando TODOS os ministérios do mês terminaram de escolher as datas,
+// a escala do mês inteiro é gerada sozinha (uma vez; depois o pastor pode gerar de novo na mão).
+const gerando = new Set();
+async function gerarAutoSeCompleto(igId, mes) {
+  const k = igId + '|' + mes;
+  if (gerando.has(k)) return false;
+  gerando.add(k);
+  try {
+    const { st, occs, pessoas, resp, bloqMes } = await dadosDoMes(igId, mes, null);
+    if (!st || st.status !== 'aberto' || !pessoas.length || !occs.some((o) => o.nec.length)) return false;
+    if (pessoas.some((p) => !resp[p.id] && !bloqMes(p.id))) return false;
+    const r = await gerarMes(igId, mes, null);
+    return r.code === 200;
+  } catch (e) { console.error('gerar automático', e); return false; } finally { gerando.delete(k); }
+}
+router.gerarAutoSeCompleto = gerarAutoSeCompleto;
+async function gerarAutoMesesAbertos(igId) {
+  const ms = (await db.query(`SELECT mes FROM escala_meses WHERE igreja_id=$1 AND status='aberto'`, [igId])).rows;
+  for (const m of ms) await gerarAutoSeCompleto(igId, m.mes);
+}
+router.gerarAutoMesesAbertos = gerarAutoMesesAbertos;
+
+async function gerarMes(igId, mes, sc) {
+  const res = { status(code) { return { json: (json) => ({ code, json }) }; }, json: (json) => ({ code: 200, json }) };
   const { st, occs: todas, pessoas, resp, dias, bloq, bloqMes } = await dadosDoMes(igId, mes, sc);
   if (!st) return res.status(400).json({ erro: 'O mês ainda não foi liberado pelo pastor.' });
   const occs = todas.filter((o) => o.nec.length);
@@ -1232,12 +1274,12 @@ router.post('/meses/:mes/gerar', async (req, res) => {
     // o mês só vira "escalado" quando o pastor gera o todo (o líder gera só a parte dele)
     if (!sc) await client.query(`UPDATE escala_meses SET status='escalado', gerado_em=NOW() WHERE igreja_id=$1 AND mes=$2`, [igId, mes]);
     await client.query('COMMIT');
-    res.json({ ok: true, escalados, faltando: Object.values(faltando) });
+    return res.json({ ok: true, escalados, faltando: Object.values(faltando) });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
-    console.error(e); res.status(500).json({ erro: 'Erro ao gerar a escala do mês' });
+    console.error(e); return res.status(500).json({ erro: 'Erro ao gerar a escala do mês' });
   } finally { client.release(); }
-});
+}
 
 // Trocas do mês (pedidos abertos e feitos) — o líder vê só as dos ministérios dele
 router.get('/trocas/:mes', async (req, res) => {

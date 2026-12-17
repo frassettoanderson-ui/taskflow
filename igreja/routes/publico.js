@@ -118,6 +118,9 @@ router.post('/disponibilidade/:token', dispLimiter, async (req, res) => {
     }
     await client.query('COMMIT');
     res.json({ ok: true, total: new Set(datas.map((d) => d.slice(0, 10))).size });
+    // se esta era a última resposta que faltava, a escala do mês sai sozinha
+    const { gerarAutoSeCompleto } = require('./escalas');
+    for (const mes of meses) await gerarAutoSeCompleto(me.igreja_id, mes);
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     console.error(e); res.status(500).json({ erro: 'Erro ao salvar' });

@@ -1101,3 +1101,14 @@ html[data-tema="claro"] .ev-data{ color:color-mix(in srgb, var(--cor) 65%, #000)
 .cu-eq .ok{ color:var(--verde); opacity:1; }
 .cu-eq .nao{ color:var(--vermelho); opacity:1; text-decoration:line-through; }
 .pr-motivo{ align-self:center; font-size:.75rem; color:var(--muted); font-style:italic; }
+/* Escalar › estado do mês (no lugar dos 3 passos) */
+.es-estado{ display:flex; gap:14px; align-items:flex-start; }
+.es-estado-ic{ flex:0 0 40px; height:40px; border-radius:12px; display:grid; place-items:center; font-size:1.2rem; font-weight:700;
+  background:var(--surface-2); color:var(--muted); }
+.es-estado-tx{ flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.es-estado-tx > b{ font-size:1rem; line-height:1.3; }
+.es-estado-tx > span{ font-size:.85rem; color:var(--muted); line-height:1.4; }
+.es-estado-tx .ac-barra{ margin:10px 0 0; height:8px; }
+.es-estado.atual .es-estado-ic{ background:var(--amarelo-bg); color:var(--amarelo); }
+.es-estado.espera .es-estado-ic{ background:var(--azul-bg); color:var(--azul); }
+.es-estado.ok .es-estado-ic{ background:var(--verde-bg); color:var(--verde); }

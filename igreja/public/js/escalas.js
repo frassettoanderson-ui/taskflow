@@ -1000,8 +1000,8 @@
         <b id="es-lbl" class="cal-titulo"></b>
         <button class="pequeno" id="es-prox">›</button>
       </div>
-      <div id="es-passos" class="es-passos"></div>
     </div>
+    <div id="es-estado"></div>
     <div id="es-corpo"></div>`;
     document.getElementById('es-ant').addEventListener('click', () => { mesEscalar = proxMes(mesEscalar, -1); carregar(); });
     document.getElementById('es-prox').addEventListener('click', () => { mesEscalar = proxMes(mesEscalar, 1); carregar(); });
@@ -1017,31 +1017,46 @@
       // bloqueado o mês inteiro não entra na conta (não precisa escolher datas)
       const ativos = d.pessoas.filter((p) => !p.bloqueado_mes);
       const total = ativos.length, resp = ativos.filter((p) => p.respondeu).length, faltam = total - resp;
-      const liberado = d.status !== 'fechado', gerado = d.status === 'escalado';
+      const sg = d.status_geral || d.status;
+      const liberado = sg !== 'fechado', gerado = sg === 'escalado';
+      const geral = d.geral || { total, resp, ministerios: [] };
+      const meusIds = new Set(ativos.flatMap((p) => p.ministerios.map((m) => m.id)));
+      const outros = geral.ministerios.filter((m) => !meusIds.has(m.id) && m.r < m.t);
+      const [aMes, mMes] = mes.split('-').map(Number);
+      const antes = MESES[(mMes + 10) % 12].toLowerCase();
 
-      // 3 passos
-      const passo = (n, tit, estado, txt) => `<div class="es-passo ${estado}"><span class="es-num">${estado === 'feito' ? '✓' : n}</span><div><b>${tit}</b><div class="sub-txt">${txt}</div></div></div>`;
-      document.getElementById('es-passos').innerHTML =
-        passo(1, 'Pastor libera o mês', liberado ? 'feito' : 'atual', liberado ? `liberado${d.liberado_por ? ' por ' + esc(d.liberado_por) : ''}` : 'as pessoas só marcam depois disso')
-        + passo(2, 'Cada um marca os dias', !liberado ? '' : faltam ? 'atual' : 'feito', liberado ? `${resp} de ${total} já marcaram` : 'pelo app, com o telefone e a senha')
-        + passo(3, 'Gerar a escala', gerado ? 'feito' : (liberado && !faltam ? 'atual' : ''), gerado ? 'escala gerada · dá pra ajustar' : 'libera quando todos marcarem');
+      // um estado só, no lugar dos 3 passos: o que falta acontecer para a escala sair
+      const estado = (cls, ic, tit, txt, extra) => `<div class="painel es-estado ${cls}"><span class="es-estado-ic">${ic}</span>
+        <div class="es-estado-tx"><b>${tit}</b><span>${txt}</span>${extra || ''}</div></div>`;
+      const barra = (r, t) => `<div class="es-barra ac-barra"><i style="width:${t ? Math.round(r / t * 100) : 0}%"></i></div>`;
+      let est;
+      if (!liberado) {
+        est = estado('espera', '◷', `Aguardando liberar a escala de ${nomeMes}`,
+          `Abre sozinha no dia 15 de ${antes}${d.pode_liberar ? ', ou libere agora' : ''}.`,
+          d.pode_liberar ? `<button id="es-liberar" class="pequeno" style="margin-top:10px" ${comVagas.length ? '' : 'disabled'}>Liberar ${nomeMes} agora</button>` : '');
+      } else if (gerado) {
+        const em = d.gerado_em_geral ? new Date(d.gerado_em_geral).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
+        est = estado('ok', '✓', `Escala de ${nomeMes} pronta`,
+          `Gerada automaticamente${em ? ' em ' + em : ''} quando todos escolheram as datas. Dá para ajustar cada dia abaixo.`);
+      } else if (faltam) {
+        est = estado('atual', '◔', `Aguardando ${d.lider ? 'a sua equipe' : 'os membros'} escolher as datas`,
+          `${resp} de ${total} já escolheram · ${faltam === 1 ? 'falta 1 pessoa' : 'faltam ' + faltam + ' pessoas'}. A escala sai sozinha quando todos terminarem.`,
+          barra(resp, total));
+      } else {
+        est = estado('espera', '⧖', 'Sua equipe terminou. Aguardando os outros ministérios',
+          `${geral.resp} de ${geral.total} na igreja já escolheram. Quando todos terminarem, a escala de ${nomeMes} é gerada automaticamente.`,
+          outros.length ? `<div class="ac-mins" style="margin-top:10px">${outros.map((m) => `<div class="ac-min"><span><span class="min-dot" style="background:${esc(m.cor)}"></span> ${esc(m.nome)}</span><span class="sub-txt">${m.r}/${m.t}</span>
+            <div class="es-barra"><i style="width:${m.t ? Math.round(m.r / m.t * 100) : 0}%;background:${esc(m.cor)}"></i></div></div>`).join('')}</div>` : barra(geral.resp, geral.total));
+      }
+      document.getElementById('es-estado').innerHTML = est;
 
       let html = '';
       if (semVagas.length && !d.lider) html += `<div class="painel aviso-cfg"><b>⚠ ${semVagas.length} ${semVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} de ${nomeMes} sem ministérios configurados</b>
         <span class="sub-txt">não entram na escala. Configure em Eventos.</span>
         <div class="esc-chips" style="margin-top:8px">${[...new Map(semVagas.map((o) => [o.fixo_id ? 'f' + o.fixo_id : 'e' + o.id, o])).values()].map((o) => `<span class="chip-pessoa">${esc(o.titulo)}${o.fixo_id ? ' (toda semana)' : ' · ' + dataBR(o.data)}</span>`).join('')}</div></div>`;
 
-      if (!liberado) {
-        html += `<div class="painel es-centro">
-          <h2>${nomeMes} ainda não foi liberado para as escalas</h2>
-          <p class="desc">${comVagas.length} ${comVagas.length === 1 ? 'culto/evento' : 'cultos/eventos'} com ministérios configurados · ${total} ${total === 1 ? 'pessoa vai' : 'pessoas vão'} marcar os dias.</p>
-          ${d.pode_liberar
-            ? `<button id="es-liberar" ${comVagas.length ? '' : 'disabled'}>Liberar ${nomeMes} para as escalas</button>`
-            : '<p class="sub-txt">Quem libera o mês é o pastor. Assim que ele liberar, você acompanha aqui quem já marcou.</p>'}
-        </div>`;
-      } else {
+      if (liberado && !gerado) {
         // acompanhamento: quem já escolheu as datas e quem falta (a escala só gera com todos)
-        const pct = total ? Math.round(resp / total * 100) : 0;
         const porMin = {};
         ativos.forEach((p) => p.ministerios.forEach((mi) => {
           const x = porMin[mi.id] = porMin[mi.id] || { nome: mi.nome, cor: mi.cor, t: 0, r: 0 };
@@ -1049,22 +1064,16 @@
         }));
         const mins = Object.values(porMin).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
         html += `<div class="painel">
-          <div class="ac-topo"><div><span class="sub-txt">Datas de ${nomeMes}</span><b class="ac-num">${resp} <small>de ${total} escolheram</small></b></div>
-            <span class="ac-pct ${faltam ? '' : 'ok'}">${pct}%</span></div>
-          <div class="es-barra ac-barra"><i style="width:${pct}%"></i></div>
+          <span class="sub-txt">Quem já escolheu as datas de ${nomeMes}</span>
           ${mins.length > 1 ? `<div class="ac-mins">${mins.map((m) => `<div class="ac-min"><span><span class="min-dot" style="background:${esc(m.cor)}"></span> ${esc(m.nome)}</span><span class="sub-txt">${m.r}/${m.t}</span>
             <div class="es-barra"><i style="width:${m.t ? Math.round(m.r / m.t * 100) : 0}%;background:${esc(m.cor)}"></i></div></div>`).join('')}</div>` : ''}
           <div id="ac-filtros" class="pilulas-filtro"></div>
           <div id="ac-lista" class="mm-lista"></div>
         </div>`;
-        html += `<div class="painel es-centro">
-          ${faltam
-            ? `<button id="es-gerar" disabled>⚡ Gerar escala de ${nomeMes}</button><p class="sub-txt">Libera quando todos marcarem · ${faltam === 1 ? 'falta 1 pessoa' : 'faltam ' + faltam + ' pessoas'}</p>`
-            : `<button id="es-gerar">${gerado ? '↻ Gerar de novo' : '⚡ Gerar escala de ' + nomeMes}</button>
-               <p class="sub-txt">${gerado ? 'Refaz só o que foi gerado automático. O que você escalou na mão fica.' : 'Distribui os dias por igual entre todos, somando os ministérios, sem pôr ninguém duas vezes no mesmo dia.'}</p>`}
-        </div>`;
       }
 
+      if (gerado && acessoTotal()) html += `<div class="painel es-centro"><button id="es-gerar" class="ghost">↻ Gerar de novo</button>
+        <p class="sub-txt">Refaz só o que foi gerado automático. O que foi escalado na mão fica.</p></div>`;
       // a escala do mês
       if (liberado && comVagas.length) {
         html += `<div class="painel"><h2>Escala de ${nomeMes}</h2><div class="es-dias">` + comVagas.map((o) => {
