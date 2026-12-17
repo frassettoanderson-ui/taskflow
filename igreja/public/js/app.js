@@ -2212,14 +2212,14 @@ function marcarAniversarioNoMenu(qtd) {
     const bt = document.getElementById('badge-teste');
     if (bt) { bt.hidden = false; bt.title = 'Você está na área de testes — estes dados não são reais.'; }
     document.title = '[TESTE] ' + document.title;
-    // Escalas ainda em testes: menu visível só na área de teste
-    const esc = document.getElementById('menu-escalas');
-    if (esc && (total || acesso === 'lider')) esc.style.display = '';
   }
+  // Escalas: pastor e líderes
+  const menuEsc = document.getElementById('menu-escalas');
+  if (menuEsc && (total || acesso === 'lider')) menuEsc.style.display = '';
   initShell();
-  montarTabbar({ total, acesso, escalas: !!me.usuario.teste, membro: !!me.usuario.membro_id });
+  montarTabbar({ total, acesso, escalas: true, membro: !!me.usuario.membro_id });
   const inicio = (total || acesso === 'financeiro') ? 'dashboard'
-    : acesso === 'lider' && me.usuario.teste ? 'escalas-escalar'
+    : acesso === 'lider' ? 'escalas-escalar'
     : me.usuario.membro_id ? 'minha' : 'membro-consultar';
   navegar(inicio);
   if (me.usuario.senha_provisoria) trocaSenhaObrigatoria(() => versiculoDoDia());
