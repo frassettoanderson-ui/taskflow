@@ -177,7 +177,17 @@ function initShell() {
   });
 }
 
+// líder e membro só abrem as telas deles; qualquer outra (ex.: Dashboard financeiro) volta pro Início deles
+function rotaPermitida(rota) {
+  const ac = USUARIO && USUARIO.acesso;
+  if (!ac || ac === 'total' || ac === 'financeiro') return rota;
+  const casa = USUARIO.membro_id ? 'minha' : (ac === 'lider' ? 'escalas-escalar' : 'minha');
+  const ok = rota === 'culto' || rota.startsWith('minha') || (ac === 'lider' && (rota.startsWith('escalas-') || rota.startsWith('membro-')));
+  return ok && VIEWS[rota] ? rota : casa;
+}
+
 function navegar(rota) {
+  rota = rotaPermitida(rota);
   ROTA_ATUAL = rota;
   document.querySelectorAll('.menu .item').forEach((i) => i.classList.remove('ativo'));
   const item = document.querySelector(`.menu .item[data-rota="${rota}"]`);
