@@ -1112,3 +1112,34 @@ html[data-tema="claro"] .ev-data{ color:color-mix(in srgb, var(--cor) 65%, #000)
 .es-estado.atual .es-estado-ic{ background:var(--amarelo-bg); color:var(--amarelo); }
 .es-estado.espera .es-estado-ic{ background:var(--azul-bg); color:var(--azul); }
 .es-estado.ok .es-estado-ic{ background:var(--verde-bg); color:var(--verde); }
+/* ═══ Editor da escala de um culto (remanejar) ═══ */
+.ed-legenda{ display:flex; align-items:center; gap:6px; margin:0 0 10px; font-size:.78rem; color:var(--muted); }
+.ed-min{ padding:12px 0 4px; border-top:1px solid var(--border); }
+.ed-min:first-of-type{ border-top:0; }
+.ed-min-head{ display:flex; align-items:center; gap:8px; font-size:1rem; margin-bottom:4px; }
+.ed-func{ margin-top:10px; }
+.ed-func-head{ display:flex; align-items:center; gap:8px; font-size:.8rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px; }
+.ed-func-head .sub-txt{ margin-left:auto; text-transform:none; letter-spacing:0; }
+.ed-linha{ display:flex; gap:6px; margin-bottom:6px; }
+.ed-pessoa, .ed-cand{ flex:1; min-width:0; display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:12px; text-align:left;
+  background:var(--surface-2); border:1px solid var(--border); color:var(--text); font:inherit; cursor:pointer; box-shadow:none; }
+.ed-pessoa:hover, .ed-cand:hover{ background:var(--surface-3); transform:none; box-shadow:none; }
+.ed-pessoa .mm-av, .ed-cand .mm-av{ flex:0 0 32px; width:32px; height:32px; font-size:.72rem; }
+.ed-nome{ flex:1; min-width:0; font-weight:600; font-size:.92rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ed-nome small{ display:block; font-weight:400; font-size:.75rem; color:var(--amarelo); white-space:normal; }
+.ed-qtd{ flex:0 0 auto; min-width:24px; height:24px; padding:0 6px; border-radius:999px; display:inline-grid; place-items:center;
+  font-size:.75rem; font-weight:700; background:var(--surface-3); color:var(--text); border:1px solid var(--border-2); }
+.ed-qtd.alto{ background:var(--amarelo-bg); color:var(--amarelo); border-color:rgba(251,191,36,.4); }
+.ed-trocar{ flex:0 0 auto; font-size:.75rem; color:var(--muted); }
+.ed-pres{ margin-left:6px; font-size:.8rem; }
+.ed-pres.ok{ color:var(--verde); } .ed-pres.nao{ color:var(--vermelho); }
+.ed-x{ flex:0 0 40px; border-radius:12px; background:transparent !important; border:1px solid var(--border) !important; color:var(--muted) !important; box-shadow:none !important; padding:0; }
+.ed-x:hover{ color:var(--vermelho) !important; border-color:var(--vermelho) !important; transform:none; }
+.ed-vazio{ width:100%; margin-bottom:6px; padding:12px; border-radius:12px; background:transparent !important; color:var(--muted) !important;
+  border:1.5px dashed var(--border-2) !important; box-shadow:none !important; font-weight:600; }
+.ed-vazio:hover{ color:var(--text) !important; border-color:var(--text) !important; transform:none; }
+.ed-rodape{ margin-top:14px; padding-top:12px; border-top:1px solid var(--border); text-align:center; }
+.ed-grupo{ margin:14px 0 6px; font-size:.78rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+.ed-cand{ width:100%; margin-bottom:6px; }
+.ed-cand.fraco .ed-nome{ color:var(--accent-2); font-weight:500; }
+.ed-cand.ocupado{ opacity:.75; }

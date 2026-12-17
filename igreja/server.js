@@ -72,7 +72,10 @@ router.use('/api/usuarios', requireLogin, require('./routes/usuarios'));
 router.use('/api/exportar', requireLogin, FIN, require('./routes/exportar'));
 
 // ─── Front ────────────────────────────────────────
-router.use(express.static(path.join(__dirname, 'public')));
+// HTML sempre revalida (senão o celular fica com a versão antiga do app); js/css levam ?v=N
+router.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, arq) => { if (arq.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); },
+}));
 
 router.get('/', (req, res) => {
   if (!req.session.usuario) return res.redirect((BASE || '') + '/login.html');

@@ -641,7 +641,8 @@ router.get('/eventos/:id/escala', async (req, res) => {
   const sc = req.escopo;   // líder: só os ministérios dele
   const mins = await db.query('SELECT * FROM ministerios WHERE igreja_id=$1 AND ativo=TRUE AND ($2::int[] IS NULL OR id = ANY($2)) ORDER BY nome', [ig(req), sc]);
   const esc = await db.query(
-    `SELECT s.id, s.ministerio_id, s.membro_id, s.funcao_id, me.nome AS membro_nome, f.nome AS funcao_nome, f.casal
+    `SELECT s.id, s.ministerio_id, s.membro_id, s.funcao_id, me.nome AS membro_nome, f.nome AS funcao_nome, f.casal, s.auto,
+            CASE WHEN s.nao_vai_em IS NOT NULL THEN 'nao_vai' WHEN s.confirmado_em IS NOT NULL THEN 'confirmado' ELSE '' END AS presenca
      FROM escalas s JOIN membros me ON me.id = s.membro_id LEFT JOIN funcoes f ON f.id = s.funcao_id
      WHERE s.evento_id=$1 AND ($2::int[] IS NULL OR s.ministerio_id = ANY($2)) ORDER BY me.nome`, [evId, sc]
   );
@@ -658,10 +659,88 @@ router.get('/eventos/:id/escala', async (req, res) => {
     `SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2 AND (hora='' OR hora=$3)`,
     [ig(req), ev.rows[0].data, ev.rows[0].hora || '']
   );
+  // para o líder remanejar: quem pode entrar em cada função, quantos cultos já serve no mês (todos os ministérios)
+  // e onde já está servindo neste mesmo dia
+  const e0 = ev.rows[0];
+  const [mIni, mFim] = intervaloMes(e0.data.slice(0, 7));
+  const minIds = [...new Set(nec.rows.map((n) => n.ministerio_id))];
+  const pessoas = minIds.length ? (await db.query(
+    `SELECT me.id, me.nome, me.conjuge_id, c.nome AS conjuge_nome,
+            COALESCE(array_agg(DISTINCT mf.funcao_id) FILTER (WHERE mf.funcao_id IS NOT NULL), '{}') AS funcoes,
+            array_agg(DISTINCT mm.ministerio_id) AS ministerios,
+            (me.bloq_ate IS NOT NULL AND $3::date BETWEEN me.bloq_de AND me.bloq_ate) AS bloqueado
+       FROM ministerio_membros mm JOIN membros me ON me.id=mm.membro_id
+       LEFT JOIN membros c ON c.id=me.conjuge_id
+       LEFT JOIN membro_funcoes mf ON mf.membro_id=me.id
+      WHERE mm.ministerio_id = ANY($1) AND me.igreja_id=$2 AND me.ativo=TRUE
+      GROUP BY me.id, c.nome ORDER BY me.nome`, [minIds, ig(req), e0.data])).rows : [];
+  const qtdMes = {};
+  (await db.query(
+    `SELECT s.membro_id, COUNT(DISTINCT s.evento_id)::int AS n FROM escalas s JOIN eventos e ON e.id=s.evento_id
+      WHERE e.igreja_id=$1 AND e.data BETWEEN $2 AND $3 GROUP BY s.membro_id`, [ig(req), mIni, mFim])).rows
+    .forEach((r) => (qtdMes[r.membro_id] = r.n));
+  const noDia = {};
+  (await db.query(
+    `SELECT s.id, s.membro_id, s.evento_id, e.titulo, e.hora, mi.nome AS ministerio FROM escalas s
+       JOIN eventos e ON e.id=s.evento_id JOIN ministerios mi ON mi.id=s.ministerio_id
+      WHERE e.igreja_id=$1 AND e.data=$2`, [ig(req), e0.data])).rows
+    .forEach((r) => (noDia[r.membro_id] = noDia[r.membro_id] || []).push(r));
   res.json({
-    evento: ev.rows[0], ministerios: mins.rows, escala: esc.rows, necessidades: nec.rows,
+    evento: e0, ministerios: mins.rows, escala: esc.rows, necessidades: nec.rows,
     disponiveis: disp.rows.map((r) => r.membro_id),
+    pessoas, qtd_mes: qtdMes, no_dia: noDia,
   });
+});
+
+// Trocar quem está numa vaga (o líder remaneja). Função de casal: troca o casal todo.
+// Se a pessoa nova já serve em outro lugar neste dia, avisa (409) e só troca com forcar=true.
+router.put('/escala/:id', async (req, res) => {
+  const igId = ig(req), novo = Number(req.body.membro_id);
+  const r = (await db.query(
+    `SELECT s.*, to_char(e.data,'YYYY-MM-DD') AS data, f.casal, me.conjuge_id AS conj_antigo
+       FROM escalas s JOIN eventos e ON e.id=s.evento_id LEFT JOIN funcoes f ON f.id=s.funcao_id
+       JOIN membros me ON me.id=s.membro_id WHERE s.id=$1 AND s.igreja_id=$2`, [req.params.id, igId])).rows[0];
+  if (!r) return res.status(404).json({ erro: 'Escala não encontrada' });
+  if (!podeMin(req, r.ministerio_id)) return negar(res);
+  const m = (await db.query(
+    `SELECT me.id, me.nome, me.conjuge_id, c.nome AS conjuge_nome,
+            (me.bloq_ate IS NOT NULL AND $3::date BETWEEN me.bloq_de AND me.bloq_ate) AS bloqueado
+       FROM membros me LEFT JOIN membros c ON c.id=me.conjuge_id
+      WHERE me.id=$1 AND me.igreja_id=$2`, [novo, igId, r.data])).rows[0];
+  if (!m) return res.status(400).json({ erro: 'Pessoa não encontrada' });
+  if (m.bloqueado) return res.status(400).json({ erro: `${m.nome} está bloqueado(a) para escalas nesta data.` });
+  const casal = r.casal === true;
+  if (casal && !m.conjuge_id) return res.status(400).json({ erro: 'Esta função é de casal e esta pessoa está sem cônjuge definido.' });
+  const saem = [r.membro_id, casal ? r.conj_antigo : null].filter(Boolean);
+  const entram = [m.id, casal ? m.conjuge_id : null].filter(Boolean);
+  const conflitos = (await db.query(
+    `SELECT me.nome, e.titulo, e.hora, mi.nome AS ministerio FROM escalas s JOIN eventos e ON e.id=s.evento_id
+       JOIN ministerios mi ON mi.id=s.ministerio_id JOIN membros me ON me.id=s.membro_id
+      WHERE e.igreja_id=$1 AND e.data=$2 AND s.membro_id = ANY($3)
+        AND NOT (s.evento_id=$4 AND s.ministerio_id=$5 AND s.membro_id = ANY($6))`,
+    [igId, r.data, entram, r.evento_id, r.ministerio_id, saem])).rows;
+  if (conflitos.length && !req.body.forcar) return res.status(409).json({ conflito: true, conflitos });
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const LIMPA = 'auto=FALSE, confirmado_em=NULL, nao_vai_em=NULL, nao_vai_motivo=NULL';
+    await client.query(`UPDATE escalas SET membro_id=$1, ${LIMPA} WHERE id=$2`, [m.id, r.id]);
+    if (casal) {
+      const up = await client.query(
+        `UPDATE escalas SET membro_id=$1, ${LIMPA} WHERE evento_id=$2 AND ministerio_id=$3 AND funcao_id=$4 AND membro_id=$5`,
+        [m.conjuge_id, r.evento_id, r.ministerio_id, r.funcao_id, r.conj_antigo]);
+      if (!up.rowCount) await client.query(
+        `INSERT INTO escalas (igreja_id, evento_id, ministerio_id, membro_id, funcao_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+        [igId, r.evento_id, r.ministerio_id, m.conjuge_id, r.funcao_id]);
+    }
+    await client.query(`UPDATE escala_trocas SET status='cancelada' WHERE escala_id=$1 AND status='aberta'`, [r.id]);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505') return res.status(409).json({ erro: 'Esta pessoa já está nesta escala.' });
+    console.error(e); res.status(500).json({ erro: 'Erro ao trocar' });
+  } finally { client.release(); }
 });
 
 // ══════════════════════════════════════════════
@@ -703,6 +782,14 @@ router.post('/escala', async (req, res) => {
     `SELECT to_char(me.bloq_ate,'DD/MM') AS ate FROM membros me, eventos e
       WHERE me.id=$1 AND e.id=$2 AND me.bloq_ate IS NOT NULL AND e.data BETWEEN me.bloq_de AND me.bloq_ate`, [membro_id, evento_id])).rows[0];
   if (bq) return res.status(400).json({ erro: `Esta pessoa está bloqueada para escalas até ${bq.ate}.` });
+  if (!req.body.forcar) {
+    const entram = [Number(membro_id), casal && v.conj ? v.conj : null].filter(Boolean);
+    const conflitos = (await db.query(
+      `SELECT me.nome, e2.titulo, e2.hora, mi.nome AS ministerio FROM escalas s JOIN eventos e2 ON e2.id=s.evento_id
+         JOIN eventos e ON e.id=$2 JOIN ministerios mi ON mi.id=s.ministerio_id JOIN membros me ON me.id=s.membro_id
+        WHERE e2.igreja_id=$1 AND e2.data=e.data AND s.membro_id = ANY($3)`, [igId, evento_id, entram])).rows;
+    if (conflitos.length) return res.status(409).json({ conflito: true, conflitos });
+  }
 
   try {
     const id = await inserir(membro_id);

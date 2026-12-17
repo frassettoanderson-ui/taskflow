@@ -877,90 +877,91 @@
   };
 
   // Modal: montar a escala de um evento (por vagas/função; casais entram juntos)
-  async function abrirEscala(eventoId, aoConcluir) {
+  // ══════════════════════════════════════════════
+  //  EDITOR DA ESCALA DE UM CULTO — o automático é sugestão; o líder remaneja tocando na pessoa.
+  //  Bolinha com número = em quantos cultos a pessoa serve no mês (somando todos os ministérios).
+  // ══════════════════════════════════════════════
+  async function abrirEscala(eventoId, aoConcluir, focoMin) {
     const { el, fechar } = abrirModal('Escala', `<div id="esc-body" class="sub-txt">Carregando…</div>`);
-    const membrosPorMin = {};
+    el.classList.add('modal-escala');
     const bandasPorMin = {};
+    let dados = null;
+    const iniciais = (n) => { const p = nomeBonito(n).split(' ').filter((x) => x.length > 2); return ((p[0] || n)[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
+    const curto = (n) => { const p = nomeBonito(n).split(' '); return p.length > 2 ? p[0] + ' ' + p[p.length - 1] : nomeBonito(n); };
+    const bola = (id) => { const q = dados.qtd_mes[id] || 0; return `<span class="ed-qtd${q >= 4 ? ' alto' : ''}" title="${q} culto(s) no mês, somando todos os ministérios">${q}</span>`; };
+    const PRES = { confirmado: '<span class="ed-pres ok" title="Confirmou presença">✓</span>', nao_vai: '<span class="ed-pres nao" title="Avisou que não vai">✕</span>' };
 
     async function carregar() {
-      const dados = await getJSON('escalas/eventos/' + eventoId + '/escala');
+      dados = await getJSON('escalas/eventos/' + eventoId + '/escala');
       const ev = dados.evento;
-      el.querySelector('.modal-head h2').textContent = `Escala — ${ev.titulo} (${dataBR(ev.data)}${ev.hora ? ' ' + ev.hora : ''})`;
-
-      // quais ministérios trabalham por banda
+      el.querySelector('.modal-head h2').textContent = `${ev.titulo} · ${dataBR(ev.data).slice(0, 5)}${ev.hora ? ' · ' + ev.hora : ''}`;
       const usaBanda = {}; (dados.ministerios || []).forEach((m) => (usaBanda[m.id] = m.usa_bandas === true));
-      const disp = new Set(dados.disponiveis || []);   // membros que marcaram que PODEM servir nesta data
-
-      // carrega membros (com funções) dos ministérios necessários, só uma vez
       const idsMin = [...new Set(dados.necessidades.map((n) => n.ministerio_id))];
-      await Promise.all(idsMin.filter((id) => !membrosPorMin[id]).map(async (id) => {
-        membrosPorMin[id] = (await getJSON('escalas/ministerios/' + id)).membros;
-      }));
-      // carrega as bandas dos ministérios que trabalham por banda
       await Promise.all(idsMin.filter((id) => usaBanda[id] && !bandasPorMin[id]).map(async (id) => {
         bandasPorMin[id] = await getJSON('escalas/ministerios/' + id + '/bandas');
       }));
-
       const body = document.getElementById('esc-body');
+      body.className = '';
       if (!dados.necessidades.length) {
-        body.className = '';
-        body.innerHTML = `<p class="vazio">Nenhuma vaga definida para este culto/evento.<br>Em <b>Eventos e Cultos</b>, clique no culto/evento e adicione os ministérios que vão atuar.</p>`;
+        body.innerHTML = `<p class="vazio">Nenhuma vaga definida para este culto/evento.<br>O pastor define os ministérios e as vagas em Eventos.</p>`;
         return;
       }
-      // agrupa por ministério
       const porMinNec = {};
       dados.necessidades.forEach((n) => (porMinNec[n.ministerio_id] = porMinNec[n.ministerio_id] || []).push(n));
-      // escalados por função
       const escPorFunc = {};
-      dados.escala.forEach((s) => (escPorFunc[s.funcao_id] = escPorFunc[s.funcao_id] || []).push(s));
+      dados.escala.forEach((s) => (escPorFunc[s.ministerio_id + '|' + s.funcao_id] = escPorFunc[s.ministerio_id + '|' + s.funcao_id] || []).push(s));
+      const pessoa = (id) => dados.pessoas.find((p) => p.id === id) || {};
 
-      body.className = '';
-      const totalDisp = disp.size;
-      body.innerHTML = `<div class="esc-toolbar">
-          <button id="esc-gerar" class="pequeno">⚡ Gerar automático</button>
-          <span class="sub-txt">${totalDisp ? totalDisp + ' pessoa(s) marcaram disponibilidade nesta data' : 'Ninguém marcou disponibilidade ainda — o automático não terá quem escalar.'}</span>
-        </div>` + Object.entries(porMinNec).map(([minId, necs]) => {
-        const membros = membrosPorMin[minId] || [];
-        const cor = necs[0].cor, nomeMin = necs[0].ministerio;
+      body.innerHTML = `<p class="ed-legenda"><span class="ed-qtd">3</span> cultos no mês, somando todos os ministérios · toque na pessoa para trocar</p>`
+        + Object.entries(porMinNec).map(([minId, necs]) => {
         const bandas = bandasPorMin[minId] || [];
         const seletorBanda = (usaBanda[minId] && bandas.length)
-          ? `<div class="esc-banda"><select data-banda-min="${minId}"><option value="">🎸 Aplicar banda…</option>${bandas.map((b) => `<option value="${b.id}">${esc(b.nome)}</option>`).join('')}</select>
-             <span class="sub-txt">preenche os fixos; os variáveis você escolhe abaixo</span></div>`
-          : (usaBanda[minId] ? '<p class="sub-txt">Nenhuma banda cadastrada — monte em Ministérios › Bandas, ou escale manualmente abaixo.</p>' : '');
-        return `<div class="esc-min">
-          <div class="esc-min-head"><span class="min-dot" style="background:${esc(cor)}"></span> <b>${esc(nomeMin)}</b></div>
+          ? `<div class="esc-banda"><select data-banda-min="${minId}"><option value="">Aplicar banda…</option>${bandas.map((b) => `<option value="${b.id}">${esc(b.nome)}</option>`).join('')}</select></div>` : '';
+        return `<div class="ed-min" id="ed-min-${minId}" style="--cor:${esc(necs[0].cor)}">
+          <div class="ed-min-head"><span class="min-dot" style="background:${esc(necs[0].cor)}"></span> <b>${esc(necs[0].ministerio)}</b></div>
           ${seletorBanda}
           ${necs.map((n) => {
-            const jaFunc = escPorFunc[n.funcao_id] || [];
-            const jaIds = new Set(jaFunc.map((s) => s.membro_id));
-            // quem pode: membros do ministério que têm a função
-            const aptos = membros.filter((mm) => (mm.funcoes || []).includes(n.funcao_id) && !jaIds.has(mm.id));
-            const alvo = n.quantidade * (n.casal ? 2 : 1);   // casal: 2 pessoas por casal
-            const faltam = Math.max(0, alvo - jaFunc.length);
-            return `<div class="vaga-bloco">
-              <div class="vaga-head">${esc(n.funcao)} ${n.casal ? '<span class="tag-tipo tag-especial">casal</span>' : ''}
-                <span class="sub-txt">${jaFunc.length}/${alvo}</span></div>
-              <div class="esc-chips">
-                ${jaFunc.map((s) => `<span class="chip-pessoa">${esc(s.membro_nome)}<button class="chip-x" data-rem="${s.id}" title="Remover">✕</button></span>`).join('') || '<span class="sub-txt">Ninguém.</span>'}
-              </div>
-              ${faltam > 0 ? (aptos.length
-                ? `<div class="esc-add"><select data-add-func="${n.funcao_id}" data-add-min="${minId}"><option value="">+ escalar…</option>${aptos.slice().sort((a, b) => (disp.has(b.id) - disp.has(a.id))).map((mm) => `<option value="${mm.id}">${disp.has(mm.id) ? '✓ ' : '○ '}${esc(mm.nome)}</option>`).join('')}</select></div>`
-                : `<p class="sub-txt">Sem ninguém apto (marque a função “${esc(n.funcao)}” em Membros).</p>`) : ''}
+            const ja = escPorFunc[minId + '|' + n.funcao_id] || [];
+            const alvo = n.quantidade * (n.casal ? 2 : 1);
+            // casal: uma linha por casal
+            const linhas = [];
+            const usados = new Set();
+            ja.forEach((s) => {
+              if (usados.has(s.id)) return;
+              usados.add(s.id);
+              let par = null;
+              if (n.casal) { const cj = pessoa(s.membro_id).conjuge_id; par = ja.find((x) => x.membro_id === cj && !usados.has(x.id)); if (par) usados.add(par.id); }
+              linhas.push({ s, par });
+            });
+            const vagasAbertas = n.casal ? Math.ceil(Math.max(0, alvo - ja.length) / 2) : Math.max(0, alvo - ja.length);
+            return `<div class="ed-func">
+              <div class="ed-func-head">${esc(n.funcao)} ${n.casal ? '<span class="tag-tipo tag-especial">casal</span>' : ''}<span class="sub-txt">${ja.length}/${alvo}</span></div>
+              ${linhas.map(({ s, par }) => `<div class="ed-linha">
+                <button class="ed-pessoa" data-trocar="${s.id}" data-func="${n.funcao_id}" data-min="${minId}" data-casal="${n.casal ? 1 : ''}">
+                  <span class="mm-av">${esc(iniciais(s.membro_nome))}</span>
+                  <span class="ed-nome">${esc(curto(s.membro_nome))}${par ? ' &amp; ' + esc(curto(par.membro_nome).split(' ')[0]) : ''}${PRES[s.presenca] || ''}</span>
+                  ${bola(s.membro_id)}
+                  <span class="ed-trocar">Trocar</span>
+                </button>
+                <button class="ed-x" data-rem="${s.id}" aria-label="Tirar da escala">✕</button>
+              </div>`).join('')}
+              ${Array.from({ length: vagasAbertas }, () => `<button class="ed-vazio" data-add-func="${n.funcao_id}" data-add-min="${minId}" data-casal="${n.casal ? 1 : ''}">+ Escolher ${n.casal ? 'casal' : 'pessoa'}</button>`).join('')}
             </div>`;
           }).join('')}
         </div>`;
-      }).join('');
+      }).join('')
+        + (dados.necessidades.some((n) => (escPorFunc[n.ministerio_id + '|' + n.funcao_id] || []).length < n.quantidade * (n.casal ? 2 : 1))
+          ? `<div class="ed-rodape"><button id="esc-gerar" class="ghost pequeno">Preencher vagas abertas automaticamente</button></div>` : '');
 
-      const btGerar = document.getElementById('esc-gerar');
-      if (btGerar) btGerar.addEventListener('click', async () => {
-        if (!confirm('Gerar a escala automaticamente? Isso preenche as vagas ainda abertas usando quem marcou disponibilidade, distribuindo de forma equilibrada. O que você já escalou na mão é mantido.')) return;
-        btGerar.disabled = true; btGerar.textContent = 'Gerando…';
+      if (focoMin) { const f = [...body.querySelectorAll('.ed-min')].find((x) => x.querySelector('b').textContent === focoMin); if (f) f.scrollIntoView({ block: 'start' }); focoMin = null; }
+
+      body.querySelector('#esc-gerar')?.addEventListener('click', async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true; b.textContent = 'Preenchendo…';
         const r = await api('escalas/eventos/' + eventoId + '/gerar', { method: 'POST' });
         const d = await r.json();
-        if (!r.ok) { alert(d.erro || 'Erro ao gerar'); btGerar.disabled = false; btGerar.textContent = '⚡ Gerar automático'; return; }
-        let m = `Escala gerada: ${d.escalados} pessoa(s) escalada(s).`;
-        if (d.faltando && d.faltando.length) m += '\n\nFicaram vagas em aberto (sem gente disponível):\n' + d.faltando.map((x) => `• ${x.funcao}: faltam ${x.faltam}`).join('\n');
-        alert(m);
+        if (!r.ok) { alert(d.erro || 'Erro ao gerar'); }
+        else if (d.faltando && d.faltando.length) alert('Ficaram vagas sem gente disponível:\n' + d.faltando.map((x) => `• ${x.funcao}: faltam ${x.faltam}`).join('\n'));
         await carregar(); if (aoConcluir) aoConcluir();
       });
       body.querySelectorAll('[data-banda-min]').forEach((sel) => sel.addEventListener('change', async () => {
@@ -968,24 +969,82 @@
         const r = await api('escalas/eventos/' + eventoId + '/aplicar-banda', { method: 'POST', body: JSON.stringify({ banda_id: sel.value }) });
         const d = await r.json();
         if (!r.ok) { alert(d.erro || 'Erro ao aplicar a banda'); return; }
-        if (d.jaOcupados) alert(`Banda aplicada. ${d.aplicados} escalado(s); ${d.jaOcupados} posição(ões) já estava(m) ocupada(s) e foi(ram) mantida(s).`);
         await carregar(); if (aoConcluir) aoConcluir();
       }));
       body.querySelectorAll('[data-rem]').forEach((b) => b.addEventListener('click', async () => {
+        const s = dados.escala.find((x) => String(x.id) === b.dataset.rem);
+        if (!confirm(`Tirar ${nomeBonito(s.membro_nome)} desta escala?`)) return;
         await api('escalas/escala/' + b.dataset.rem, { method: 'DELETE' });
         await carregar(); if (aoConcluir) aoConcluir();
       }));
-      body.querySelectorAll('[data-add-func]').forEach((sel) => sel.addEventListener('change', async () => {
-        if (!sel.value) return;
-        const r = await api('escalas/escala', { method: 'POST', body: JSON.stringify({
-          evento_id: eventoId, ministerio_id: sel.dataset.addMin, membro_id: sel.value, funcao_id: sel.dataset.addFunc }) });
-        const d = await r.json();
-        if (!r.ok) { alert(d.erro || 'Erro ao escalar'); return; }
-        if (d.aviso === 'sem_conjuge') alert('Função de casal, mas esta pessoa está sem cônjuge definido. Defina o cônjuge em Ministérios › Membros.');
-        await carregar(); if (aoConcluir) aoConcluir();
+      body.querySelectorAll('[data-trocar]').forEach((b) => b.addEventListener('click', () =>
+        escolher({ escalaId: Number(b.dataset.trocar), funcaoId: Number(b.dataset.func), minId: Number(b.dataset.min), casal: !!b.dataset.casal })));
+      body.querySelectorAll('[data-add-func]').forEach((b) => b.addEventListener('click', () =>
+        escolher({ funcaoId: Number(b.dataset.addFunc), minId: Number(b.dataset.addMin), casal: !!b.dataset.casal })));
+    }
+
+    // lista de quem pode entrar: livres que marcaram o dia → livres que não marcaram → já servindo no dia
+    function escolher({ escalaId, funcaoId, minId, casal }) {
+      const atual = escalaId ? dados.escala.find((x) => x.id === escalaId) : null;
+      const pessoa = (id) => dados.pessoas.find((p) => p.id === id) || {};
+      const naFuncao = new Set(dados.escala.filter((x) => x.ministerio_id === minId && x.funcao_id === funcaoId).map((x) => x.membro_id));
+      const sai = new Set(atual ? [atual.membro_id, casal ? pessoa(atual.membro_id).conjuge_id : null] : []);
+      const disp = new Set(dados.disponiveis || []);
+      const vistos = new Set();
+      const cands = dados.pessoas.filter((p) => p.ministerios.includes(minId) && p.funcoes.includes(funcaoId) && !naFuncao.has(p.id)
+        && (!casal || (p.conjuge_id && !naFuncao.has(p.conjuge_id)))).filter((p) => {
+        if (casal) { if (vistos.has(p.id)) return false; vistos.add(p.conjuge_id); }
+        return true;
+      }).map((p) => {
+        const ids = casal ? [p.id, p.conjuge_id] : [p.id];
+        const ocup = ids.flatMap((id) => (dados.no_dia[id] || []).filter((x) => !(x.evento_id === dados.evento.id && sai.has(x.membro_id)))
+          .map((x) => `${x.ministerio}${x.hora ? ' · ' + x.hora : ''}`));
+        const bloq = ids.some((id) => pessoa(id).bloqueado);
+        const marcou = ids.every((id) => disp.has(id));
+        const q = ids.reduce((t, id) => Math.max(t, dados.qtd_mes[id] || 0), 0);
+        return { p, ocup, bloq, marcou, q, nome: casal ? `${curto(p.nome)} & ${curto(p.conjuge_nome || '').split(' ')[0]}` : curto(p.nome) };
+      }).filter((c) => !c.bloq);
+      const ordem = (a, b) => a.q - b.q || a.nome.localeCompare(b.nome, 'pt-BR');
+      const grupos = [
+        ['Livres e marcaram que podem', cands.filter((c) => !c.ocup.length && c.marcou).sort(ordem), ''],
+        ['Livres, mas não marcaram este dia', cands.filter((c) => !c.ocup.length && !c.marcou).sort(ordem), 'fraco'],
+        ['Já servindo neste dia', cands.filter((c) => c.ocup.length).sort(ordem), 'ocupado'],
+      ];
+      const func = dados.necessidades.find((n) => n.funcao_id === funcaoId && n.ministerio_id === minId) || {};
+      const m = abrirModal(atual ? `Trocar ${esc(curto(atual.membro_nome))}` : `Escolher para ${esc(func.funcao || '')}`, `
+        <div style="--cor:${esc(func.cor || '#999')}"><p class="desc" style="margin:0 0 6px">${esc(func.ministerio || '')} · ${esc(func.funcao || '')}${casal ? ' (casal)' : ''}. O número é quantos cultos a pessoa já serve no mês.</p>
+        ${grupos.map(([tit, arr, cls]) => arr.length ? `<h4 class="ed-grupo">${tit}</h4>${arr.map((c) => `<button class="ed-cand ${cls}" data-pick="${c.p.id}">
+            <span class="mm-av">${esc(iniciais(c.p.nome))}</span>
+            <span class="ed-nome">${esc(c.nome)}${c.ocup.length ? `<small>já está em ${esc(c.ocup.join(', '))}</small>` : ''}</span>
+            <span class="ed-qtd${c.q >= 4 ? ' alto' : ''}">${c.q}</span></button>`).join('')}` : '').join('')
+          || '<p class="vazio">Ninguém mais tem esta função. Marque a função nos membros em Pessoas › Ministérios.</p>'}</div>`);
+      m.el.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', async () => {
+        const id = Number(b.dataset.pick);
+        const enviar = (forcar) => atual
+          ? api('escalas/escala/' + atual.id, { method: 'PUT', body: JSON.stringify({ membro_id: id, forcar }) })
+          : api('escalas/escala', { method: 'POST', body: JSON.stringify({ evento_id: eventoId, ministerio_id: minId, membro_id: id, funcao_id: funcaoId, forcar }) });
+        let r = await enviar(false), d = await r.json();
+        if (r.status === 409 && d.conflito) {
+          const txt = d.conflitos.map((c) => `• ${nomeBonito(c.nome)}: ${c.ministerio}${c.hora ? ' às ' + c.hora : ''} (${c.titulo})`).join('\n');
+          if (!confirm(`Já está servindo neste dia:\n${txt}\n\nEscalar mesmo assim?`)) return;
+          r = await enviar(true); d = await r.json();
+        }
+        if (!r.ok) { alert(d.erro || 'Não foi possível.'); return; }
+        if (d.aviso === 'sem_conjuge') alert('Função de casal, mas esta pessoa está sem cônjuge definido.');
+        m.fechar(); await carregar(); if (aoConcluir) aoConcluir();
       }));
     }
     carregar();
+  }
+
+  // abre o editor de um culto do calendário (cria o dia do culto fixo se ainda não existe)
+  async function editarCulto(e, aoFechar, focoMin) {
+    let id = e.id;
+    if (!id && e.fixo_id) {
+      const r = await api('escalas/ocorrencia', { method: 'POST', body: JSON.stringify({ culto_fixo_id: e.fixo_id, data: e.data }) });
+      const d = await r.json(); if (!r.ok) { alert(d.erro || 'Erro'); return; } id = d.id;
+    }
+    if (id) abrirEscala(id, aoFechar, focoMin);
   }
 
   // ══════════════════════════════════════════════
@@ -1415,8 +1474,9 @@
               }).join('')}</div>
             </div>`;
           }).join('') : '<p class="vazio">Nenhum culto ou evento neste mês.</p>');
-        cal.querySelectorAll('.ag-ev-tit, .cal-vazio').forEach((b) => b.addEventListener('click', () => verEvento(Number(b.dataset.ev), eventos, render)));
-        cal.querySelectorAll('.cal-min').forEach((b) => b.addEventListener('click', () => verMinisterio(eventos[Number(b.dataset.ev)], b.dataset.min)));
+        cal.querySelectorAll('.ag-ev-tit').forEach((b) => b.addEventListener('click', () => verEvento(Number(b.dataset.ev), eventos, render)));
+        cal.querySelectorAll('.cal-vazio').forEach((b) => b.addEventListener('click', () => editarCulto(eventos[Number(b.dataset.ev)], render)));
+        cal.querySelectorAll('.cal-min').forEach((b) => b.addEventListener('click', () => editarCulto(eventos[Number(b.dataset.ev)], render, b.dataset.min)));
         const ag = document.getElementById('ag-data');
         if (ag) ag.addEventListener('change', () => { if (ag.value) novoNoDia(ag.value); });
         return;
@@ -1427,7 +1487,7 @@
 
       // clicar na TAG (ou "montar escala") abre o evento; clicar num MINISTÉRIO abre os escalados dele
       cal.querySelectorAll('.cal-tag, .cal-vazio').forEach((b) => b.addEventListener('click', () => verEvento(Number(b.dataset.ev), eventos, render)));
-      cal.querySelectorAll('.cal-min').forEach((b) => b.addEventListener('click', () => verMinisterio(eventos[Number(b.dataset.ev)], b.dataset.min)));
+      cal.querySelectorAll('.cal-min').forEach((b) => b.addEventListener('click', () => editarCulto(eventos[Number(b.dataset.ev)], render, b.dataset.min)));
       cal.querySelectorAll('[data-novo]').forEach((b) => b.addEventListener('click', () => novoNoDia(b.dataset.novo)));
     }
 

@@ -179,8 +179,9 @@ function initShell() {
 
 // líder e membro só abrem as telas deles; qualquer outra (ex.: Dashboard financeiro) volta pro Início deles
 function rotaPermitida(rota) {
-  const ac = USUARIO && USUARIO.acesso;
-  if (!ac || ac === 'total' || ac === 'financeiro') return rota;
+  if (!USUARIO) return null;                       // ainda carregando quem é: não mostra nada
+  const ac = USUARIO.acesso || 'total';
+  if (ac === 'total' || ac === 'financeiro') return rota;
   const casa = USUARIO.membro_id ? 'minha' : (ac === 'lider' ? 'escalas-escalar' : 'minha');
   const ok = rota === 'culto' || rota.startsWith('minha') || (ac === 'lider' && (rota.startsWith('escalas-') || rota.startsWith('membro-')));
   return ok && VIEWS[rota] ? rota : casa;
@@ -188,6 +189,7 @@ function rotaPermitida(rota) {
 
 function navegar(rota) {
   rota = rotaPermitida(rota);
+  if (!rota) return;
   ROTA_ATUAL = rota;
   document.querySelectorAll('.menu .item').forEach((i) => i.classList.remove('ativo'));
   const item = document.querySelector(`.menu .item[data-rota="${rota}"]`);
@@ -195,7 +197,7 @@ function navegar(rota) {
   titulo.textContent = TITULOS[rota] || '';
   desenharAbas(rota);
   marcarTabbar(rota);
-  (VIEWS[rota] || VIEWS.dashboard)();
+  (VIEWS[rota] || VIEWS.dashboard)();   // só pastor/financeiro chegam aqui com rota desconhecida
 }
 
 // ─── Abas em pílula no topo (telas que são "irmãs") ───
