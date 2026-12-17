@@ -132,6 +132,7 @@ const TITULOS = {
   'membro-cadastrar': 'Cadastrar Membro',
   'membro-consultar': 'Consultar Membros',
   'membro-aniversariantes': 'Aniversariantes',
+  'membro-visitantes': 'Visitantes',
   cadastros: 'Cadastros',
   usuarios: 'Usuários',
   'relatorio-despesas': 'Despesas',
@@ -1661,6 +1662,49 @@ VIEWS['membro-consultar'] = async () => {
 };
 
 // ─── Membresia: Aniversariantes ───
+// ─── Visitantes anotados nos cultos (Organização/Acomodação) ───
+let mesVisitantes = new Date().toISOString().slice(0, 7);
+VIEWS['membro-visitantes'] = async () => {
+  const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const nomeM = (m) => { const [a, n] = m.split('-').map(Number); return MES[n - 1].charAt(0).toUpperCase() + MES[n - 1].slice(1) + ' ' + a; };
+  const somar = (m, d) => { const [a, n] = m.split('-').map(Number); const x = new Date(a, n - 1 + d, 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); };
+  const dm = (iso) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '';
+  async function pintar() {
+    const lista = await getJSON('membros/visitantes?mes=' + mesVisitantes);
+    const grupos = [];
+    lista.forEach((v) => {
+      const k = v.evento_id ? 'e' + v.evento_id : 'd' + v.dia;
+      let g = grupos.find((x) => x.k === k);
+      if (!g) grupos.push(g = { k, tit: v.titulo || 'Sem culto', quando: dm(v.data || v.dia) + (v.evento_hora ? ' · ' + v.evento_hora : ''), itens: [] });
+      g.itens.push(v);
+    });
+    app.innerHTML = `<div class="painel">
+      <div class="toolbar toolbar-mes"><button class="pequeno" id="vi-ant">${ic('chevron_esq')}</button>
+        <b>${nomeM(mesVisitantes)}</b><button class="pequeno" id="vi-prox">${ic('chevron')}</button></div>
+      <p class="desc" style="margin:8px 0 0">${lista.length ? `${lista.length} ${lista.length === 1 ? 'visitante anotado' : 'visitantes anotados'} nos cultos.` : 'Quem está na Organização ou na Acomodação anota os visitantes no modo culto.'}</p>
+      ${lista.length ? `<button id="vi-copiar" class="ghost pequeno" style="margin-top:10px">${ic('copiar')} Copiar lista</button>` : ''}
+    </div>
+    ${grupos.map((g) => `<div class="painel"><div class="cu-gtit"><b>${esc(g.tit)}</b><span>${esc(g.quando)}</span></div>
+      ${g.itens.map((v) => `<div class="vi-item"><span class="vi-av">${esc(v.nome.charAt(0).toUpperCase())}</span>
+        <span class="vi-tx"><b>${esc(v.nome)}</b><small>${v.telefone ? esc(fmtTelefone(v.telefone)) : 'sem telefone'}${v.por ? ' · anotado por ' + esc(v.por.split(' ')[0].charAt(0).toUpperCase() + v.por.split(' ')[0].slice(1).toLowerCase()) : ''}</small></span>
+        ${v.telefone ? `<a class="botao ghost pequeno vi-zap" href="https://wa.me/55${esc(v.telefone)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('whatsapp')}</a>` : ''}
+        ${acessoTotal() ? `<button class="ed-x" data-del="${v.id}" aria-label="Excluir">${ic('excluir')}</button>` : ''}</div>`).join('')}
+    </div>`).join('') || '<div class="painel"><p class="vazio">Nenhum visitante neste mês.</p></div>'}`;
+    document.getElementById('vi-ant').addEventListener('click', () => { mesVisitantes = somar(mesVisitantes, -1); pintar(); });
+    document.getElementById('vi-prox').addEventListener('click', () => { mesVisitantes = somar(mesVisitantes, 1); pintar(); });
+    const cp = document.getElementById('vi-copiar');
+    if (cp) cp.addEventListener('click', async () => {
+      const txt = grupos.map((g) => `*${g.tit} (${g.quando})*\n` + g.itens.map((v) => `${v.nome}${v.telefone ? ' - ' + fmtTelefone(v.telefone) : ''}`).join('\n')).join('\n\n');
+      try { await navigator.clipboard.writeText(txt); cp.innerHTML = ic('check') + ' Copiada'; } catch (e) { prompt('Copie a lista:', txt); }
+    });
+    app.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Excluir este visitante?')) return;
+      await api('membros/visitantes/' + b.dataset.del, { method: 'DELETE' }); pintar();
+    }));
+  }
+  pintar();
+};
+
 VIEWS['membro-aniversariantes'] = async () => {
   app.innerHTML = `<div class="painel">
     <h2>Aniversariantes</h2>

@@ -205,9 +205,40 @@
         <h2>${esc(c.titulo)}</h2><span class="cu-min"><i></i>${esc(c.ministerio)} · você: ${esc(c.minha_funcao || '—')}</span></div>
         <div class="cu-pct"><b>${pct}%</b><small>${feitos} de ${itens.length}</small></div></div>
       <div class="es-barra ac-barra"><i style="width:${pct}%"></i></div>
+      ${c.registra ? htmlVisitantes(c) : ''}
       ${corpo || '<p class="vazio">O líder ainda não montou o checklist deste ministério.</p>'}
       ${c.equipe.length ? `<p class="cu-eq">Equipe: ${c.equipe.map((p) => `<span class="${p.confirmado ? 'ok' : p.nao_vai ? 'nao' : ''}">${p.confirmado ? ic('check') + ' ' : ''}${esc(nomeCurto(p.nome))}</span>` + (p.funcao ? ` <span>(${esc(p.funcao)})</span>` : '')).join(', ')}</p>` : ''}
     </div>`;
+  }
+  const telBR = (t) => (t ? fmtTelefone(t) : 'sem telefone');
+  function htmlVisitantes(c) {
+    const v = c.visitantes || [];
+    return `<div class="vi-bloco">
+      <button class="vi-novo" data-novo-vis="${c.evento_id}">${ic('visitante')}<span><b>Novo visitante</b><small>Anote o nome e o telefone</small></span></button>
+      ${v.length ? `<div class="vi-lista"><div class="cu-gtit"><b>Visitantes deste culto</b><span>${v.length}</span></div>
+        ${v.map((x) => `<div class="vi-item"><span class="vi-av">${esc(nomeCurto(x.nome).charAt(0))}</span>
+          <span class="vi-tx"><b>${esc(x.nome)}</b><small>${esc(telBR(x.telefone))} · ${esc(x.hora)}${x.por ? ' · ' + esc(nomeCurto(x.por)) : ''}</small></span>
+          <button class="ed-x" data-del-vis="${x.id}" data-ev="${c.evento_id}" aria-label="Apagar">${ic('fechar')}</button></div>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  function novoVisitante(eventoId, depois) {
+    const m = abrirModal('Novo visitante', `
+      <form id="vi-f" class="form-grid">
+        <label>Nome *<input type="text" id="vi-nome" required autocomplete="off" autocapitalize="words" placeholder="Nome e sobrenome"></label>
+        <label>Telefone (WhatsApp)<input type="tel" id="vi-tel" data-tel inputmode="numeric" autocomplete="off" placeholder="(48) 99999-9999"></label>
+        <button type="submit" id="vi-ok">Salvar visitante</button>
+        <p id="vi-msg" class="erro"></p>
+      </form>`);
+    setTimeout(() => document.getElementById('vi-nome').focus(), 30);
+    document.getElementById('vi-f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const bt = document.getElementById('vi-ok'); bt.disabled = true;
+      const r = await api(`minha/culto/${eventoId}/visitantes`, { method: 'POST', body: JSON.stringify({
+        nome: document.getElementById('vi-nome').value, telefone: document.getElementById('vi-tel').value }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { document.getElementById('vi-msg').textContent = d.erro || 'Não foi possível salvar.'; bt.disabled = false; return; }
+      m.fechar(); depois();
+    });
   }
   const nomeCurto = (n) => { const p = String(n || '').trim().split(/\s+/); const f = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(); return p.length > 1 ? f(p[0]) + ' ' + f(p[p.length - 1]).charAt(0) + '.' : f(p[0] || ''); };
 
@@ -239,6 +270,17 @@
         } finally { ocupado = false; atualizar(); }
       }));
     }
+    // visitantes: os botões são re-desenhados a cada atualização, então o clique é tratado na raiz
+    raiz.addEventListener('click', async (e) => {
+      const nv = e.target.closest('[data-novo-vis]');
+      if (nv) { novoVisitante(nv.dataset.novoVis, atualizar); return; }
+      const dv = e.target.closest('[data-del-vis]');
+      if (dv) {
+        if (!confirm('Apagar este visitante da lista?')) return;
+        await api(`minha/culto/${dv.dataset.ev}/visitantes/${dv.dataset.delVis}`, { method: 'DELETE' });
+        atualizar();
+      }
+    });
     await atualizar();
     cultoTimer = setInterval(atualizar, 5000);                 // o que os colegas marcam aparece em segundos
   };

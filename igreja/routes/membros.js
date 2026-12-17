@@ -27,6 +27,23 @@ router.get('/', async (req, res) => {
 });
 
 // Aniversariantes ativos, ordenados pelo mais próximo de aniversariar (a partir de hoje)
+// Visitantes anotados nos cultos (pastor, financeiro e líderes)
+router.get('/visitantes', async (req, res) => {
+  const mes = /^\d{4}-\d{2}$/.test(req.query.mes || '') ? req.query.mes : null;
+  const { rows } = await db.query(
+    `SELECT v.id, v.nome, v.telefone, to_char(v.criado_em,'YYYY-MM-DD') AS dia, to_char(v.criado_em,'HH24:MI') AS hora,
+            e.id AS evento_id, e.titulo, to_char(e.data,'YYYY-MM-DD') AS data, e.hora AS evento_hora, me.nome AS por
+       FROM visitantes v LEFT JOIN eventos e ON e.id=v.evento_id LEFT JOIN membros me ON me.id=v.registrado_por
+      WHERE v.igreja_id=$1 AND ($2::text IS NULL OR to_char(v.criado_em,'YYYY-MM')=$2)
+      ORDER BY v.criado_em DESC`, [req.session.usuario.igreja_id, mes]);
+  res.json(rows);
+});
+router.delete('/visitantes/:id', async (req, res) => {
+  // (o filtro do topo já deixa excluir só quem tem acesso total)
+  await db.query('DELETE FROM visitantes WHERE id=$1 AND igreja_id=$2', [req.params.id, req.session.usuario.igreja_id]);
+  res.json({ ok: true });
+});
+
 router.get('/aniversariantes', async (req, res) => {
   const { igreja_id } = req.session.usuario;
   const { rows } = await db.query(

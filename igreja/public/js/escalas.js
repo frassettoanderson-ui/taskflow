@@ -185,19 +185,27 @@
             <button type="submit" class="pequeno">Adicionar</button>
           </div>
           <label class="check-linha"><input type="checkbox" id="fn-casal"> Sempre em casal (ao escalar uma pessoa, o cônjuge entra junto)</label>
+          <label class="check-linha"><input type="checkbox" id="fn-vis"> Cadastra visitantes (aparece o botão "Novo visitante" no culto)</label>
         </form>
         <div id="fn-lista" class="mb2-equipe"></div>`);
 
       const pintar = () => {
         document.getElementById('fn-lista').innerHTML = det.funcoes.length
           ? det.funcoes.map((f) => `<div class="mb2-item fn-item">
-               <span class="fn-item-nome">${esc(f.nome)} ${f.casal ? '<span class="tag-tipo tag-especial">casal</span>' : ''}</span>
+               <span class="fn-item-nome">${esc(f.nome)} ${f.casal ? '<span class="tag-tipo tag-especial">casal</span>' : ''}
+                 <button type="button" class="fn-vis${f.registra_visitantes ? ' on' : ''}" data-visf="${f.id}" title="Quem está nesta função cadastra visitantes no culto">${ic('visitante')} visitantes</button></span>
                <label class="fn-item-qtd">Qtd <input type="number" min="0" value="${f.qtd_padrao == null ? 1 : f.qtd_padrao}" data-qtdf="${f.id}"></label>
                <button class="mb2-rem" data-delf="${f.id}" title="Excluir">${ic('fechar')}</button></div>`).join('')
           : '<p class="vazio">Nenhuma função ainda.</p>';
         el.querySelectorAll('[data-delf]').forEach((b) => b.addEventListener('click', async () => {
           await api('escalas/funcoes/' + b.dataset.delf, { method: 'DELETE' });
           det.funcoes = det.funcoes.filter((x) => String(x.id) !== String(b.dataset.delf)); pintar();
+        }));
+        el.querySelectorAll('[data-visf]').forEach((bt) => bt.addEventListener('click', async () => {
+          const f = det.funcoes.find((x) => String(x.id) === String(bt.dataset.visf)); if (!f) return;
+          f.registra_visitantes = !f.registra_visitantes;
+          await api('escalas/funcoes/' + f.id, { method: 'PUT', body: JSON.stringify({ nome: f.nome, casal: f.casal, qtd_padrao: f.qtd_padrao, registra_visitantes: f.registra_visitantes }) });
+          pintar();
         }));
         el.querySelectorAll('[data-qtdf]').forEach((inp) => inp.addEventListener('change', async () => {
           const f = det.funcoes.find((x) => String(x.id) === String(inp.dataset.qtdf));
@@ -210,10 +218,11 @@
         const nome = document.getElementById('fn-nome').value.trim(); if (!nome) return;
         const casal = document.getElementById('fn-casal').checked;
         const qtd_padrao = Math.max(0, Number(document.getElementById('fn-qtd').value) || 0);
-        const r = await api('escalas/ministerios/' + id + '/funcoes', { method: 'POST', body: JSON.stringify({ nome, casal, qtd_padrao }) });
+        const registra_visitantes = document.getElementById('fn-vis').checked;
+        const r = await api('escalas/ministerios/' + id + '/funcoes', { method: 'POST', body: JSON.stringify({ nome, casal, qtd_padrao, registra_visitantes }) });
         const d = await r.json(); if (!r.ok) return;
         det.funcoes.push(d);
-        document.getElementById('fn-nome').value = ''; document.getElementById('fn-qtd').value = '1'; document.getElementById('fn-casal').checked = false; pintar();
+        document.getElementById('fn-nome').value = ''; document.getElementById('fn-qtd').value = '1'; document.getElementById('fn-casal').checked = false; document.getElementById('fn-vis').checked = false; pintar();
       });
       pintar();
     }

@@ -410,3 +410,17 @@ CREATE TABLE IF NOT EXISTS checklist_marcas (
 ALTER TABLE escalas ADD COLUMN IF NOT EXISTS confirmado_em TIMESTAMP;
 ALTER TABLE escalas ADD COLUMN IF NOT EXISTS nao_vai_em TIMESTAMP;
 ALTER TABLE escalas ADD COLUMN IF NOT EXISTS nao_vai_motivo VARCHAR(200);
+
+-- ── Visitantes: quem está na função marcada "cadastra visitantes" (Organização/Acomodação) anota no culto ──
+ALTER TABLE funcoes ADD COLUMN IF NOT EXISTS registra_visitantes BOOLEAN DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS visitantes (
+  id             SERIAL PRIMARY KEY,
+  igreja_id      INT NOT NULL REFERENCES igrejas(id) ON DELETE CASCADE,
+  evento_id      INT REFERENCES eventos(id) ON DELETE SET NULL,
+  nome           VARCHAR(150) NOT NULL,
+  telefone       VARCHAR(20) DEFAULT '',
+  registrado_por INT REFERENCES membros(id) ON DELETE SET NULL,
+  criado_em      TIMESTAMP DEFAULT (NOW() AT TIME ZONE 'America/Sao_Paulo')
+);
+CREATE INDEX IF NOT EXISTS idx_visitantes_ig ON visitantes(igreja_id, criado_em);
+UPDATE funcoes SET registra_visitantes = TRUE WHERE nome ILIKE 'organiza%' OR nome ILIKE 'acomoda%';

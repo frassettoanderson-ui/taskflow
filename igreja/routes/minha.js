@@ -112,8 +112,55 @@ router.get('/culto', async (req, res) => {
         WHERE g.ministerio_id=$1 ORDER BY i.ordem, i.id`, [c.ministerio_id, c.evento_id])).rows;
     grupos.forEach((g) => (g.itens = itens.filter((i) => i.grupo_id === g.id)));
     c.grupos = grupos;
+    c.registra = await registraVisitantes(c.evento_id, c.ministerio_id, mid);
+    c.visitantes = c.registra ? await visitantesDoCulto(igId, c.evento_id) : [];
   }
   res.json(cultos);
+});
+
+// ── Visitantes: quem está numa função "cadastra visitantes" (ex.: Organização, Acomodação) neste culto,
+// ou o ★ líder do ministério dessa função, anota nome e telefone. A lista é a mesma para todos.
+async function registraVisitantes(eventoId, ministerioId, mid) {
+  const r = await db.query(
+    `SELECT 1 FROM escalas s JOIN funcoes f ON f.id=s.funcao_id
+      WHERE s.evento_id=$1 AND s.ministerio_id=$2 AND s.membro_id=$3 AND f.registra_visitantes
+     UNION ALL
+     SELECT 1 FROM ministerio_membros mm JOIN funcoes f ON f.ministerio_id=mm.ministerio_id
+      WHERE mm.ministerio_id=$2 AND mm.membro_id=$3 AND mm.lider AND f.registra_visitantes
+     LIMIT 1`, [eventoId, ministerioId, mid]);
+  return r.rows.length > 0;
+}
+const visitantesDoCulto = async (igId, eventoId) => (await db.query(
+  `SELECT v.id, v.nome, v.telefone, to_char(v.criado_em,'HH24:MI') AS hora, me.nome AS por
+     FROM visitantes v LEFT JOIN membros me ON me.id=v.registrado_por
+    WHERE v.igreja_id=$1 AND v.evento_id=$2 ORDER BY v.criado_em DESC`, [igId, eventoId])).rows;
+async function podeVisitantes(req, eventoId) {
+  const cs = (await db.query(SQL_CULTOS_AGORA + ' AND e.id=$3', [ig(req), eu(req), eventoId])).rows;
+  for (const c of cs) if (await registraVisitantes(c.evento_id, c.ministerio_id, eu(req))) return true;
+  return false;
+}
+router.post('/culto/:evento/visitantes', async (req, res) => {
+  const igId = ig(req);
+  if (!(await podeVisitantes(req, req.params.evento)))
+    return res.status(403).json({ erro: 'Só quem está na Organização/Acomodação deste culto cadastra visitantes, de 1h antes até o fim do culto.' });
+  const nome = String(req.body.nome || '').trim().replace(/\s+/g, ' ').slice(0, 150);
+  const tel = String(req.body.telefone || '').replace(/\D/g, '').slice(0, 11);
+  if (nome.length < 2) return res.status(400).json({ erro: 'Informe o nome do visitante.' });
+  if (tel && tel.length < 10) return res.status(400).json({ erro: 'Telefone incompleto (DDD + número).' });
+  if (tel) {
+    const ja = (await db.query(
+      `SELECT nome FROM visitantes WHERE igreja_id=$1 AND evento_id=$2 AND telefone=$3`, [igId, req.params.evento, tel])).rows[0];
+    if (ja) return res.status(409).json({ erro: `Este telefone já foi anotado neste culto (${ja.nome}).` });
+  }
+  const { rows } = await db.query(
+    `INSERT INTO visitantes (igreja_id, evento_id, nome, telefone, registrado_por) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [igId, req.params.evento, nome, tel, eu(req)]);
+  res.status(201).json({ ok: true, id: rows[0].id });
+});
+router.delete('/culto/:evento/visitantes/:id', async (req, res) => {
+  if (!(await podeVisitantes(req, req.params.evento))) return res.status(403).json({ erro: 'Sem permissão.' });
+  await db.query('DELETE FROM visitantes WHERE id=$1 AND evento_id=$2 AND igreja_id=$3', [req.params.id, req.params.evento, ig(req)]);
+  res.json({ ok: true });
 });
 
 // marcar / desmarcar uma tarefa (só no horário do culto e para quem é da equipe)

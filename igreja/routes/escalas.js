@@ -167,8 +167,8 @@ router.post('/ministerios/:id/funcoes', async (req, res) => {
   const dono = await db.query('SELECT 1 FROM ministerios WHERE id=$1 AND igreja_id=$2', [req.params.id, ig(req)]);
   if (!dono.rows.length) return res.status(404).json({ erro: 'Ministério não encontrado' });
   const { rows } = await db.query(
-    'INSERT INTO funcoes (igreja_id, ministerio_id, nome, casal, qtd_padrao) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-    [ig(req), req.params.id, nome.trim(), casal === true, Number.isFinite(qtd) ? qtd : 1]
+    'INSERT INTO funcoes (igreja_id, ministerio_id, nome, casal, qtd_padrao, registra_visitantes) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+    [ig(req), req.params.id, nome.trim(), casal === true, Number.isFinite(qtd) ? qtd : 1, req.body.registra_visitantes === true]
   );
   res.status(201).json(rows[0]);
 });
@@ -178,8 +178,10 @@ router.put('/funcoes/:id', async (req, res) => {
   const { nome, casal } = req.body;
   if (!nome || !nome.trim()) return res.status(400).json({ erro: 'Informe o nome' });
   const qtd = Math.max(0, Number(req.body.qtd_padrao));
-  await db.query('UPDATE funcoes SET nome=$1, casal=$2, qtd_padrao=$3 WHERE id=$4 AND igreja_id=$5',
-    [nome.trim(), casal === true, Number.isFinite(qtd) ? qtd : 1, req.params.id, ig(req)]);
+  await db.query(`UPDATE funcoes SET nome=$1, casal=$2, qtd_padrao=$3,
+      registra_visitantes=COALESCE($6, registra_visitantes) WHERE id=$4 AND igreja_id=$5`,
+    [nome.trim(), casal === true, Number.isFinite(qtd) ? qtd : 1, req.params.id, ig(req),
+     typeof req.body.registra_visitantes === 'boolean' ? req.body.registra_visitantes : null]);
   res.json({ ok: true });
 });
 
