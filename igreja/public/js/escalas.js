@@ -3,12 +3,12 @@
 //  (módulo carregado após app.js; usa VIEWS/TITULOS/api/esc/tabela/abrirModal)
 // ════════════════════════════════════════════════
 (function () {
-  TITULOS['escalas-calendario'] = 'Calendário de Escalas';
-  TITULOS['escalas-ministerios'] = 'Ministérios';
-  TITULOS['escalas-membros'] = 'Membros dos Ministérios';
-  TITULOS['escalas-eventos'] = 'Eventos e Cultos';
+  TITULOS['escalas-calendario'] = 'Escalas';
+  TITULOS['escalas-ministerios'] = 'Pessoas';
+  TITULOS['escalas-membros'] = 'Pessoas';
+  TITULOS['escalas-eventos'] = 'Escalas';
   TITULOS['escalas-config'] = 'Configurar culto / evento';
-  TITULOS['escalas-escalar'] = 'Escalar o mês';
+  TITULOS['escalas-escalar'] = 'Escalas';
   let configAlvo = null;   // { fixo: id } ou { evento: id } — qual a tela de configuração abre
 
   const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -969,7 +969,7 @@
       const passo = (n, tit, estado, txt) => `<div class="es-passo ${estado}"><span class="es-num">${estado === 'feito' ? '✓' : n}</span><div><b>${tit}</b><div class="sub-txt">${txt}</div></div></div>`;
       document.getElementById('es-passos').innerHTML =
         passo(1, 'Pastor libera o mês', liberado ? 'feito' : 'atual', liberado ? `liberado${d.liberado_por ? ' por ' + esc(d.liberado_por) : ''}` : 'as pessoas só marcam depois disso')
-        + passo(2, 'Cada um marca os dias', !liberado ? '' : faltam ? 'atual' : 'feito', liberado ? `${resp} de ${total} já marcaram` : 'pelo link de disponibilidade')
+        + passo(2, 'Cada um marca os dias', !liberado ? '' : faltam ? 'atual' : 'feito', liberado ? `${resp} de ${total} já marcaram` : 'pelo app, com o telefone e a senha')
         + passo(3, 'Gerar a escala', gerado ? 'feito' : (liberado && !faltam ? 'atual' : ''), gerado ? 'escala gerada · dá pra ajustar' : 'libera quando todos marcarem');
 
       let html = '';
@@ -1092,6 +1092,10 @@
     const urlAcesso = new URL('login.html', location.href).href;
     const msgAcesso = `Paz! As escalas agora ficam no sistema da Abarim.\nEntre em: ${urlAcesso}\nLogin: seu número de celular\nSenha: 123456 (no 1º acesso ele pede pra você criar a sua)\nLá você vê suas escalas, marca os dias que pode servir e pede troca.`;
     app.innerHTML = `<div class="painel">
+      <div id="mm-filtros" class="pilulas-filtro"></div>
+      <input type="search" id="mm-busca" placeholder="Buscar por nome..." class="mm-busca">
+      <div id="lista-mm" class="mm-lista"></div></div>
+    <div class="painel">
       <div class="mm-acesso">
         <div><b>Link de acesso</b><span class="sub-txt">Um só para todos: entram com o telefone e a senha.</span></div>
         <div class="linha">
@@ -1099,27 +1103,51 @@
           <a class="botao ghost pequeno" href="https://wa.me/?text=${encodeURIComponent(msgAcesso)}" target="_blank" style="text-decoration:none">💬 WhatsApp</a>
         </div>
       </div>
-      <h2 class="mm-tit">Membros dos ministérios <small id="mm-total"></small></h2>
-      <input type="search" id="mm-busca" placeholder="Buscar por nome..." class="mm-busca">
-      <div id="lista-mm" class="mm-lista"></div></div>`;
+    </div>`;
     document.getElementById('mm-copiar').addEventListener('click', async (ev) => {
       try { await navigator.clipboard.writeText(msgAcesso); ev.target.textContent = '✓ Copiada'; } catch (e) { prompt('Copie a mensagem:', msgAcesso); }
     });
     const membros = (await getJSON('escalas/membros'))
       .map((m) => ({ ...m, nome: nomeBonito(m.nome) }))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-    document.getElementById('mm-total').textContent = `(${membros.length})`;
     const lista = document.getElementById('lista-mm');
-    const desenhar = (filtro) => {
-      const f = (filtro || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-      const vis = membros.filter((m) => !f || m.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(f));
-      lista.innerHTML = vis.length
-        ? vis.map((m) => `<button class="mm-item" data-id="${m.id}"><span class="mm-nome">${esc(m.nome)}</span>${m.cadastro_pendente ? '<span class="tag-pendente">pendente</span>' : ''}<span class="mm-tags">${m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join('')}</span><span class="mm-seta">›</span></button>`).join('')
+    // ministérios presentes (para o filtro em pílula)
+    const mins = [];
+    membros.forEach((m) => m.ministerios.forEach((mi) => { if (!mins.some((x) => x.id === mi.id)) mins.push(mi); }));
+    mins.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    let filtroMin = 0;
+    const filtros = document.getElementById('mm-filtros');
+    filtros.innerHTML = mins.length > 1
+      ? [{ id: 0, nome: `Todos · ${membros.length}` }, ...mins].map((mi) => `<button class="pilula${mi.id === 0 ? ' ativa' : ''}" data-min="${mi.id}">${esc(mi.nome)}</button>`).join('')
+      : '';
+    const iniciais = (n) => { const p = n.split(' ').filter((x) => x.length > 2 || x === n.split(' ')[0]); return ((p[0] || '')[0] || '') + ((p.length > 1 ? p[p.length - 1][0] : '') || ''); };
+    const linha = (m, mi) => {
+      const fun = m.funcoes.filter((f) => f.ministerio_id === mi.id).map((f) => f.nome);
+      const ehLider = m.ministerios.some((x) => x.id === mi.id && x.lider);
+      const sub = [ehLider ? '★ Líder' : '', ...fun].filter(Boolean).join(' · ') || 'Sem função definida';
+      return `<button class="mm-item" data-id="${m.id}">
+        <span class="mm-av" style="--cor:${esc(mi.cor)}">${esc(iniciais(m.nome).toUpperCase())}</span>
+        <span class="mm-txt"><b>${esc(m.nome)}</b><small>${esc(sub)}${m.cadastro_pendente ? ' · cadastro pendente' : ''}</small></span>
+        <span class="mm-seta">›</span></button>`;
+    };
+    const desenhar = () => {
+      const f = (document.getElementById('mm-busca').value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const bate = (m) => !f || m.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(f);
+      const grupos = (filtroMin ? mins.filter((mi) => mi.id === filtroMin) : mins)
+        .map((mi) => ({ mi, gente: membros.filter((m) => bate(m) && m.ministerios.some((x) => x.id === mi.id)) }))
+        .filter((g) => g.gente.length);
+      lista.innerHTML = grupos.length
+        ? grupos.map((g) => `<div class="mm-grupo"><span class="min-dot" style="background:${esc(g.mi.cor)}"></span>${esc(g.mi.nome)} <small>${g.gente.length}</small></div>${g.gente.map((m) => linha(m, g.mi)).join('')}`).join('')
         : `<p class="vazio">${membros.length ? 'Ninguém com esse nome.' : 'Nenhum membro em ministérios ainda. Vá em Ministérios › Membros.'}</p>`;
       lista.querySelectorAll('.mm-item').forEach((b) => b.addEventListener('click', () => fichaMembro(membros.find((x) => x.id === Number(b.dataset.id)))));
     };
-    document.getElementById('mm-busca').addEventListener('input', (e) => desenhar(e.target.value));
-    desenhar('');
+    filtros.querySelectorAll('[data-min]').forEach((b) => b.addEventListener('click', () => {
+      filtroMin = Number(b.dataset.min);
+      filtros.querySelectorAll('.pilula').forEach((x) => x.classList.toggle('ativa', x === b));
+      desenhar();
+    }));
+    document.getElementById('mm-busca').addEventListener('input', desenhar);
+    desenhar();
   };
 
   // "MARIA DA SILVA" → "Maria da Silva" (nomes da base vêm em maiúsculas)
@@ -1136,8 +1164,8 @@
       <div class="mm-ficha">
         <div class="mm-campo"><span>Telefone</span><b>${m.telefone ? `<a href="https://wa.me/55${fone}" target="_blank">${esc(m.telefone)}</a>` : '—'}</b></div>
         <div class="mm-campo"><span>Acesso ao sistema</span><b>${m.tem_acesso ? '✓ tem acesso' : '<span class="sub-txt">sem acesso</span>'}</b></div>
-        <div class="mm-campo"><span>Ministérios</span><div>${m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${esc(mi.nome)}</span>`).join(' ') || '—'}</div></div>
-        <div class="mm-campo"><span>Funções</span><b>${m.funcoes.length ? esc(m.funcoes.join(', ')) : '—'}</b></div>
+        <div class="mm-campo"><span>Ministérios</span><div>${m.ministerios.map((mi) => `<span class="chip-min" style="border-color:${esc(mi.cor)};color:${esc(mi.cor)}">${mi.lider ? '★ ' : ''}${esc(mi.nome)}</span>`).join(' ') || '—'}</div></div>
+        <div class="mm-campo"><span>Funções</span><b>${m.funcoes.length ? esc(m.funcoes.map((f) => f.nome).join(', ')) : '—'}</b></div>
         <div class="mm-campo mm-col"><span>Próximas escalas</span>${m.proximas.length
           ? m.proximas.slice(0, 6).map((p) => `<div class="prox-linha"><span class="min-dot" style="background:${esc(p.cor)}"></span> ${dataBR(p.data)}${p.hora ? ' ' + p.hora : ''} — ${esc(p.titulo)} <span class="sub-txt">(${esc(p.ministerio)})</span></div>`).join('')
           : '<span class="sub-txt">Sem escalas futuras.</span>'}</div>

@@ -183,7 +183,73 @@ function navegar(rota) {
   const item = document.querySelector(`.menu .item[data-rota="${rota}"]`);
   if (item) { item.classList.add('ativo'); const g = item.closest('.grupo'); if (g) g.classList.add('aberto'); }
   titulo.textContent = TITULOS[rota] || '';
+  desenharAbas(rota);
+  marcarTabbar(rota);
   (VIEWS[rota] || VIEWS.dashboard)();
+}
+
+// ─── Abas em pílula no topo (telas que são "irmãs") ───
+const GRUPOS_ABAS = [
+  [['escalas-escalar', 'Escalar'], ['escalas-calendario', 'Calendário'], ['escalas-eventos', 'Eventos', 'total']],
+  [['escalas-membros', 'Membros'], ['escalas-ministerios', 'Ministérios']],
+  [['minha', 'Início'], ['minha-trocas', 'Trocas'], ['minha-perfil', 'Meu cadastro']],
+];
+function desenharAbas(rota) {
+  const nav = document.getElementById('abas-topo');
+  if (!nav) return;
+  const grupo = GRUPOS_ABAS.find((g) => g.some((a) => a[0] === rota));
+  const abas = grupo ? grupo.filter((a) => a[2] !== 'total' || acessoTotal()) : [];
+  // no celular, as abas da Minha área já estão na barra de baixo
+  const soCelularRepetido = grupo === GRUPOS_ABAS[2];
+  nav.hidden = abas.length < 2;
+  nav.classList.toggle('so-desktop', soCelularRepetido);
+  nav.innerHTML = abas.map((a) => `<button class="pilula${a[0] === rota ? ' ativa' : ''}" data-ir="${a[0]}">${a[1]}</button>`).join('');
+  nav.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => navegar(b.dataset.ir)));
+}
+
+// ─── Barra fixa embaixo (celular) ───
+const ICONES = {
+  inicio: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/>',
+  escalas: '<path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/><path d="M8 15h2v2h-2z"/>',
+  pessoas: '<path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>',
+  trocas: '<path d="M7 10h14l-4 -4"/><path d="M17 14h-14l4 4"/>',
+  perfil: '<path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/>',
+  mais: '<path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/>',
+};
+const icone = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n]}</svg>`;
+let TABS = [];
+function montarTabbar({ total, acesso, escalas, membro }) {
+  const lider = total || acesso === 'lider';
+  if (lider && escalas) {
+    TABS = [
+      { ic: 'inicio', tx: 'Início', rota: membro ? 'minha' : total ? 'dashboard' : 'escalas-escalar', rotas: membro ? ['minha', 'minha-trocas', 'minha-perfil'] : ['dashboard'] },
+      { ic: 'escalas', tx: 'Escalas', rota: 'escalas-escalar', rotas: ['escalas-escalar', 'escalas-calendario', 'escalas-eventos'] },
+      { ic: 'pessoas', tx: 'Pessoas', rota: 'escalas-membros', rotas: ['escalas-membros', 'escalas-ministerios'] },
+      { ic: 'mais', tx: 'Mais', mais: true },
+    ];
+  } else if (membro && !total && acesso !== 'financeiro') {
+    TABS = [
+      { ic: 'inicio', tx: 'Início', rota: 'minha', rotas: ['minha'] },
+      { ic: 'trocas', tx: 'Trocas', rota: 'minha-trocas', rotas: ['minha-trocas'] },
+      { ic: 'perfil', tx: 'Meu cadastro', rota: 'minha-perfil', rotas: ['minha-perfil'] },
+    ];
+  } else return;
+  const bar = document.getElementById('tabbar');
+  bar.innerHTML = TABS.map((t, i) => `<button data-tab="${i}">${icone(t.ic)}<span>${t.tx}</span></button>`).join('');
+  bar.hidden = false;
+  document.body.classList.add('com-tabbar');
+  if (!TABS.some((t) => t.mais)) document.body.classList.add('sem-drawer');
+  bar.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    const t = TABS[Number(b.dataset.tab)];
+    if (t.mais) { document.querySelector('.layout').classList.toggle('drawer-open'); return; }
+    fecharDrawer(); navegar(t.rota); window.scrollTo(0, 0);
+  }));
+}
+function marcarTabbar(rota) {
+  document.querySelectorAll('#tabbar [data-tab]').forEach((b) => {
+    const t = TABS[Number(b.dataset.tab)];
+    b.classList.toggle('ativa', !!(t && t.rotas && t.rotas.includes(rota)));
+  });
 }
 
 // ════════════════════════════════════════════════
@@ -2151,6 +2217,7 @@ function marcarAniversarioNoMenu(qtd) {
     if (esc && (total || acesso === 'lider')) esc.style.display = '';
   }
   initShell();
+  montarTabbar({ total, acesso, escalas: !!me.usuario.teste, membro: !!me.usuario.membro_id });
   const inicio = (total || acesso === 'financeiro') ? 'dashboard'
     : acesso === 'lider' && me.usuario.teste ? 'escalas-escalar'
     : me.usuario.membro_id ? 'minha' : 'membro-consultar';

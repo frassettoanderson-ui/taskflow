@@ -677,9 +677,9 @@ router.get('/membros', async (req, res) => {
   );
   // ministérios de cada um
   const mins = await db.query(
-    `SELECT mm.membro_id, mi.nome, mi.cor
+    `SELECT mm.membro_id, mi.id, mi.nome, mi.cor, mm.lider
      FROM ministerio_membros mm JOIN ministerios mi ON mi.id = mm.ministerio_id
-     WHERE mi.igreja_id=$1`, [igId]
+     WHERE mi.igreja_id=$1 AND ($2::int[] IS NULL OR mi.id = ANY($2)) ORDER BY mi.nome`, [igId, req.escopo]
   );
   // próximas escalas (de hoje em diante)
   const prox = await db.query(
@@ -690,13 +690,13 @@ router.get('/membros', async (req, res) => {
   );
   // funções de cada um
   const fun = await db.query(
-    `SELECT mf.membro_id, f.nome FROM membro_funcoes mf JOIN funcoes f ON f.id = mf.funcao_id
+    `SELECT mf.membro_id, f.nome, f.ministerio_id FROM membro_funcoes mf JOIN funcoes f ON f.id = mf.funcao_id
      WHERE f.igreja_id=$1 AND f.ativo ORDER BY f.nome`, [igId]
   );
   const porMembro = {};
   membros.rows.forEach((m) => (porMembro[m.id] = { ...m, ministerios: [], funcoes: [], proximas: [] }));
-  fun.rows.forEach((r) => porMembro[r.membro_id]?.funcoes.push(r.nome));
-  mins.rows.forEach((r) => porMembro[r.membro_id]?.ministerios.push({ nome: r.nome, cor: r.cor }));
+  fun.rows.forEach((r) => porMembro[r.membro_id]?.funcoes.push({ nome: r.nome, ministerio_id: r.ministerio_id }));
+  mins.rows.forEach((r) => porMembro[r.membro_id]?.ministerios.push({ id: r.id, nome: r.nome, cor: r.cor, lider: r.lider }));
   prox.rows.forEach((r) => porMembro[r.membro_id]?.proximas.push(r));
   res.json(Object.values(porMembro));
 });
