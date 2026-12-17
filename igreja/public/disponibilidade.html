@@ -29,6 +29,17 @@
     #msg { text-align:center; margin-top:10px; font-weight:600; }
     .disp-empty { text-align:center; color:var(--muted); padding:30px 0; }
     .disp-card { position:relative; }
+    /* dia com mais de um culto: escolhe o período */
+    .disp-multi { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border-2);
+      border-radius:12px; margin-bottom:8px; background:var(--surface-2); color:var(--text); }
+    .disp-multi.on { border-color:var(--verde); background:var(--verde-bg); }
+    .disp-pers { flex:1; display:flex; flex-direction:column; gap:6px; }
+    .disp-pers .disp-sub { margin-bottom:2px; }
+    label.disp-per { display:flex; flex-direction:row; align-items:center; gap:10px; padding:9px 10px; border-radius:10px;
+      border:1px solid var(--border); background:var(--surface); cursor:pointer; color:var(--text); font-size:.92rem; }
+    label.disp-per.on { border-color:var(--verde); }
+    .disp-per input { width:20px; height:20px; accent-color:var(--verde); margin:0; flex:none; }
+    .disp-per b { font-size:1rem; }
     .disp-fechar { position:absolute; top:12px; right:12px; width:38px; height:38px; padding:0; border-radius:50%;
       background:var(--surface-2); color:var(--text); border:1px solid var(--border); font-size:20px; line-height:1; box-shadow:none; }
     #fechar2 { margin-top:10px; background:var(--surface-2); color:var(--text); border:1px solid var(--border); box-shadow:none; }
@@ -88,23 +99,46 @@
         const [a, m, dd] = iso.split('-');
         const chaveMes = a + '-' + m;
         if (chaveMes !== mesAtual) { if (mesAtual) html += '</div>'; html += `<div class="disp-mes"><h2>${MESES[+m-1]} ${a}</h2>`; mesAtual = chaveMes; }
-        const titulos = porDia[iso].map((o) => esc(o.titulo) + (o.hora ? ' · ' + o.hora : '')).join(' • ');
-        html += `<label class="disp-item ${marcadas.has(iso) ? 'on' : ''}" data-iso="${iso}">
-          <input type="checkbox" ${marcadas.has(iso) ? 'checked' : ''}>
-          <span class="disp-dia"><b>${+dd}</b><span>${wd(iso)}</span></span>
-          <span class="disp-txt"><span class="disp-sub">${titulos}</span></span>
-        </label>`;
+        const cultos = porDia[iso];
+        const horas = [...new Set(cultos.map((o) => o.hora || ''))];
+        const dia = `<span class="disp-dia"><b>${+dd}</b><span>${wd(iso)}</span></span>`;
+        if (horas.length < 2) {
+          // um culto só no dia: marca o dia
+          const titulos = cultos.map((o) => esc(o.titulo) + (o.hora ? ' · ' + o.hora : '')).join(' • ');
+          const on = marcadas.has(iso) || (horas[0] && marcadas.has(iso + ' ' + horas[0]));
+          if (on) { marcadas.delete(iso + ' ' + horas[0]); marcadas.add(iso); }
+          html += `<label class="disp-item ${on ? 'on' : ''}" data-chave="${iso}">
+            <input type="checkbox" ${on ? 'checked' : ''}>${dia}
+            <span class="disp-txt"><span class="disp-sub">${titulos}</span></span>
+          </label>`;
+        } else {
+          // mais de um culto (ex.: manhã e noite): escolhe um ou os dois
+          const diaTodo = marcadas.has(iso);
+          if (diaTodo) { marcadas.delete(iso); horas.forEach((h) => marcadas.add(iso + ' ' + h)); }   // marcação antiga = os dois
+          const per = horas.sort().map((h) => {
+            const k = iso + ' ' + h, on = marcadas.has(k);
+            const nomes = cultos.filter((o) => (o.hora || '') === h).map((o) => esc(o.titulo)).join(' • ');
+            const quando = +h.slice(0, 2) < 12 ? 'Manhã' : +h.slice(0, 2) < 18 ? 'Tarde' : 'Noite';
+            return `<label class="disp-per ${on ? 'on' : ''}" data-chave="${k}">
+              <input type="checkbox" ${on ? 'checked' : ''}><span><b>${quando}</b> · ${h}<br><span class="disp-sub">${nomes}</span></span></label>`;
+          }).join('');
+          const algum = horas.some((h) => marcadas.has(iso + ' ' + h));
+          html += `<div class="disp-multi ${algum ? 'on' : ''}" data-iso="${iso}">${dia}
+            <div class="disp-pers"><span class="disp-sub">Escolha o período:</span>${per}</div></div>`;
+        }
       });
       html += '</div>';
       document.getElementById('lista').innerHTML = html;
       document.getElementById('barra').hidden = false;
 
-      document.querySelectorAll('.disp-item').forEach((el) => {
+      document.querySelectorAll('.disp-item, .disp-per').forEach((el) => {
         const cb = el.querySelector('input');
         el.addEventListener('change', () => {
-          const iso = el.dataset.iso;
-          if (cb.checked) { marcadas.add(iso); el.classList.add('on'); }
-          else { marcadas.delete(iso); el.classList.remove('on'); }
+          const k = el.dataset.chave;
+          if (cb.checked) marcadas.add(k); else marcadas.delete(k);
+          el.classList.toggle('on', cb.checked);
+          const multi = el.closest('.disp-multi');
+          if (multi) multi.classList.toggle('on', !!multi.querySelector('.disp-per input:checked'));
         });
       });
     }

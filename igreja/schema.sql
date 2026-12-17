@@ -364,3 +364,12 @@ CREATE TABLE IF NOT EXISTS escala_trocas (
   criado_em     TIMESTAMP DEFAULT NOW(),
   feito_em      TIMESTAMP
 );
+
+-- disponibilidade por culto (17/12/2026): hora '' = o dia todo (marcações antigas); 'HH:MM' = só aquele culto
+ALTER TABLE disponibilidades ADD COLUMN IF NOT EXISTS hora VARCHAR(5) NOT NULL DEFAULT '';
+DO $$ BEGIN
+  IF (SELECT count(*) FROM information_schema.key_column_usage WHERE constraint_name='disponibilidades_pkey') = 2 THEN
+    ALTER TABLE disponibilidades DROP CONSTRAINT disponibilidades_pkey;
+    ALTER TABLE disponibilidades ADD PRIMARY KEY (membro_id, data, hora);
+  END IF;
+END $$;

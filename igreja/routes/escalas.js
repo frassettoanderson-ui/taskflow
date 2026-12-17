@@ -569,7 +569,8 @@ router.get('/eventos/:id/escala', async (req, res) => {
   );
   // disponibilidade marcada pelos membros para a data deste evento (Fase 3)
   const disp = await db.query(
-    'SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2', [ig(req), ev.rows[0].data]
+    `SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2 AND (hora='' OR hora=$3)`,
+    [ig(req), ev.rows[0].data, ev.rows[0].hora || '']
   );
   res.json({
     evento: ev.rows[0], ministerios: mins.rows, escala: esc.rows, necessidades: nec.rows,
@@ -763,10 +764,10 @@ router.post('/eventos/:id/gerar', async (req, res) => {
   const evId = Number(req.params.id);
   const igId = ig(req);
   const ev = await db.query(
-    `SELECT to_char(data,'YYYY-MM-DD') AS data, culto_fixo_id FROM eventos WHERE id=$1 AND igreja_id=$2`, [evId, igId]
+    `SELECT to_char(data,'YYYY-MM-DD') AS data, hora, culto_fixo_id FROM eventos WHERE id=$1 AND igreja_id=$2`, [evId, igId]
   );
   if (!ev.rows.length) return res.status(404).json({ erro: 'Evento não encontrado' });
-  const data = ev.rows[0].data, fixoId = ev.rows[0].culto_fixo_id;
+  const data = ev.rows[0].data, fixoId = ev.rows[0].culto_fixo_id, horaEv = ev.rows[0].hora || '';
 
   // vagas (necessidades) deste evento (próprias ou do molde do culto fixo)
   const nec = await db.query(
@@ -791,7 +792,7 @@ router.post('/eventos/:id/gerar', async (req, res) => {
 
   // disponibilidade marcada para a data
   const disp = new Set((await db.query(
-    'SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2', [igId, data]
+    `SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2 AND (hora='' OR hora=$3)`, [igId, data, horaEv]
   )).rows.map((r) => r.membro_id));
 
   // carga histórica (quantas vezes cada membro já foi escalado) p/ distribuir uniforme
@@ -890,8 +891,9 @@ async function dadosDoMes(igId, mes, escopo) {
   (await db.query('SELECT membro_id, pelo_lider FROM disponibilidade_respostas WHERE igreja_id=$1 AND mes=$2', [igId, mes]))
     .rows.forEach((r) => (resp[r.membro_id] = r));
   const dias = {};
-  (await db.query(`SELECT membro_id, to_char(data,'YYYY-MM-DD') AS data FROM disponibilidades WHERE igreja_id=$1 AND data BETWEEN $2 AND $3`, [igId, ini, fim]))
-    .rows.forEach((r) => (dias[r.membro_id] = dias[r.membro_id] || []).push(r.data));
+  // cada item: 'AAAA-MM-DD' (o dia todo) ou 'AAAA-MM-DD HH:MM' (só aquele culto)
+  (await db.query(`SELECT membro_id, to_char(data,'YYYY-MM-DD') AS data, hora FROM disponibilidades WHERE igreja_id=$1 AND data BETWEEN $2 AND $3`, [igId, ini, fim]))
+    .rows.forEach((r) => (dias[r.membro_id] = dias[r.membro_id] || []).push(r.hora ? r.data + ' ' + r.hora : r.data));
   return { st, occs, pessoas, resp, dias, ini, fim };
 }
 
@@ -931,7 +933,7 @@ router.get('/meses/:mes', async (req, res) => {
     pessoas: pessoas.map((p) => ({
       id: p.id, nome: p.nome, telefone: p.telefone, ministerios: p.ministerios, cadastro_pendente: p.cadastro_pendente,
       respondeu: !!resp[p.id], pelo_lider: !!(resp[p.id] && resp[p.id].pelo_lider),
-      dias: (dias[p.id] || []).length, escalas: qtdNoMes[p.id] || 0,
+      dias: new Set((dias[p.id] || []).map((d) => d.slice(0, 10))).size, escalas: qtdNoMes[p.id] || 0,
     })),
   });
 });
@@ -977,7 +979,7 @@ router.post('/meses/:mes/gerar', async (req, res) => {
 
   const pessoaIds = new Set(pessoas.map((p) => p.id));
   const disp = {}; Object.entries(dias).forEach(([mid, ds]) => (disp[mid] = new Set(ds)));
-  const podeDia = (mid, data) => (disp[mid] && disp[mid].has(data));
+  const podeDia = (mid, data, hora) => !!disp[mid] && (disp[mid].has(data) || (!!hora && disp[mid].has(data + ' ' + hora)));
 
   // quem faz cada função (membro do ministério + tem a função)
   const aptos = {};
@@ -1023,7 +1025,7 @@ router.post('/meses/:mes/gerar', async (req, res) => {
     };
     ja.forEach((r) => { marca(r.membro_id, r.data, r.ministerio_id); preenchido[r.evento_id + '|' + r.funcao_id] = (preenchido[r.evento_id + '|' + r.funcao_id] || 0) + 1; });
     // dias ainda livres de cada pessoa (quem tem menos dias livres tem prioridade no empate)
-    const livres = (mid) => [...(disp[mid] || [])].filter((d) => !ocupado.has(mid + '|' + d)).length;
+    const livres = (mid) => new Set([...(disp[mid] || [])].map((d) => d.slice(0, 10)).filter((d) => !ocupado.has(mid + '|' + d))).size;
 
     // vagas a preencher (casal = 1 vaga que leva os dois)
     let vagas = [];
@@ -1037,11 +1039,11 @@ router.post('/meses/:mes/gerar', async (req, res) => {
     const candidatos = (v) => {
       const d = v.o.data;
       return (aptos[v.n.funcao_id] || []).filter((p) => {
-        if (!podeDia(p.id, d) || ocupado.has(p.id + '|' + d)) return false;
+        if (!podeDia(p.id, d, v.o.hora) || ocupado.has(p.id + '|' + d)) return false;
         if (!v.n.casal) return true;
         const c = p.conjuge_id;
         if (!c || ocupado.has(c + '|' + d)) return false;
-        return podeDia(c, d) || !pessoaIds.has(c);   // cônjuge que não foi consultado acompanha
+        return podeDia(c, d, v.o.hora) || !pessoaIds.has(c);   // cônjuge que não foi consultado acompanha
       });
     };
     // ministérios em que cada pessoa pode atuar neste mês (pra dividir quem serve em mais de um)

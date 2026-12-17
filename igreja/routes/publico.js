@@ -81,8 +81,8 @@ router.get('/disponibilidade/:token', dispLimiter, async (req, res) => {
       .forEach((o) => out.push({ data: o.data, titulo: o.titulo, hora: o.hora, tipo: o.tipo }));
   }
   const marc = meses.length ? (await db.query(
-    `SELECT to_char(data,'YYYY-MM-DD') AS data FROM disponibilidades WHERE membro_id=$1 AND to_char(data,'YYYY-MM') = ANY($2)`, [me.id, meses]
-  )).rows.map((r) => r.data) : [];
+    `SELECT to_char(data,'YYYY-MM-DD') AS data, hora FROM disponibilidades WHERE membro_id=$1 AND to_char(data,'YYYY-MM') = ANY($2)`, [me.id, meses]
+  )).rows.map((r) => r.hora ? r.data + ' ' + r.hora : r.data) : [];   // 'AAAA-MM-DD' = dia todo; 'AAAA-MM-DD HH:MM' = um culto
   const resp = meses.length ? (await db.query(
     'SELECT mes FROM disponibilidade_respostas WHERE membro_id=$1 AND mes = ANY($2)', [me.id, meses]
   )).rows.map((r) => r.mes.trim()) : [];
@@ -95,8 +95,9 @@ router.post('/disponibilidade/:token', dispLimiter, async (req, res) => {
   const me = rows[0];
   const meses = await mesesAbertos(me.igreja_id);
   if (!meses.length) return res.status(400).json({ erro: 'Nenhum mês aberto para marcar agora.' });
+  // cada item: 'AAAA-MM-DD' (o dia todo) ou 'AAAA-MM-DD HH:MM' (só aquele culto)
   const datas = [...new Set((Array.isArray(req.body.datas) ? req.body.datas : [])
-    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && meses.includes(d.slice(0, 7))))];
+    .filter((d) => /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(d) && meses.includes(d.slice(0, 7))))];
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
@@ -109,10 +110,11 @@ router.post('/disponibilidade/:token', dispLimiter, async (req, res) => {
       );
     }
     for (const d of datas) {
-      await client.query('INSERT INTO disponibilidades (igreja_id, membro_id, data) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [me.igreja_id, me.id, d]);
+      await client.query('INSERT INTO disponibilidades (igreja_id, membro_id, data, hora) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+        [me.igreja_id, me.id, d.slice(0, 10), d.slice(11, 16)]);
     }
     await client.query('COMMIT');
-    res.json({ ok: true, total: datas.length });
+    res.json({ ok: true, total: new Set(datas.map((d) => d.slice(0, 10))).size });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     console.error(e); res.status(500).json({ erro: 'Erro ao salvar' });
