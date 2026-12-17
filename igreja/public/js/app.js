@@ -2080,16 +2080,24 @@ function trocaSenhaObrigatoria(aoConcluir) {
   ov.innerHTML = `<div class="modal-box">
     <div class="modal-head"><h2>Crie uma nova senha</h2></div>
     <div class="modal-body">
-      <p class="desc" style="margin:0 0 16px">Você está usando uma senha provisória. Defina uma nova senha para continuar.</p>
+      <p class="desc" style="margin:0 0 16px">Você está usando a senha inicial (123456). Crie uma senha sua ou, se preferir, continue com ela.</p>
       <form id="ts" class="form-grid" style="max-width:none">
         <label>Nova senha<input type="password" id="ts-1" required autocomplete="new-password"></label>
         <label>Confirmar nova senha<input type="password" id="ts-2" required autocomplete="new-password"></label>
         <button type="submit">Salvar nova senha</button>
+        <button type="button" class="ghost" id="ts-manter">Manter a senha 123456</button>
         <p id="ts-msg" class="erro"></p>
       </form>
     </div>
   </div>`;
   document.body.appendChild(ov);
+  ov.querySelector('#ts-manter').addEventListener('click', async () => {
+    const r = await api('auth/trocar-senha', { method: 'POST', body: JSON.stringify({ senha_nova: '123456' }) });
+    const d = await r.json();
+    if (!r.ok) { ov.querySelector('#ts-msg').textContent = d.erro; return; }
+    ov.remove();
+    if (aoConcluir) aoConcluir();
+  });
   ov.querySelector('#ts').addEventListener('submit', async (e) => {
     e.preventDefault();
     const s1 = ov.querySelector('#ts-1').value, s2 = ov.querySelector('#ts-2').value;

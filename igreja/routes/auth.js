@@ -141,7 +141,6 @@ router.post('/trocar-senha', async (req, res) => {
   if (!senha_nova || senha_nova.length < 4) {
     return res.status(400).json({ erro: 'A senha deve ter pelo menos 4 caracteres' });
   }
-  if (senha_nova === '123456') return res.status(400).json({ erro: 'Escolha uma senha diferente da inicial (123456).' });
   try {
     const hash = await bcrypt.hash(senha_nova, 10);
     await db.query('UPDATE usuarios SET senha=$1, senha_provisoria=FALSE WHERE id=$2',
