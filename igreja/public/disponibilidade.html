@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark light" />
   <script src="js/icones.js?v=35"></script>
   <script src="js/tema.js?v=35"></script>
-  <link rel="stylesheet" href="css/style.css?v=35" />
+  <link rel="stylesheet" href="css/style.css?v=38" />
   <style>
     .disp-wrap { width:min(460px,94vw); margin:24px auto; }
     .disp-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:22px 18px; box-shadow:var(--shadow-sm); }
@@ -43,6 +43,7 @@
     .disp-per b { font-size:1rem; }
     .disp-fechar { position:absolute; top:12px; right:12px; width:38px; height:38px; padding:0; border-radius:50%;
       background:var(--surface-2); color:var(--text); border:1px solid var(--border); font-size:20px; line-height:1; box-shadow:none; }
+    .disp-nenhum { margin-top:10px; width:100%; background:transparent; color:var(--muted); border:1px solid var(--border-2); box-shadow:none; }
     #fechar2 { margin-top:10px; background:var(--surface-2); color:var(--text); border:1px solid var(--border); box-shadow:none; }
   </style>
 </head>
@@ -58,6 +59,7 @@
       <div id="lista"></div>
       <div class="disp-barra" id="barra" hidden>
         <button id="salvar">Salvar disponibilidade</button>
+        <button type="button" id="nenhum" class="disp-nenhum">Não posso servir em nenhum dia</button>
         <p id="msg"></p>
         <button type="button" id="fechar2" hidden>Fechar</button>
       </div>
@@ -69,6 +71,7 @@
     const DIAS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
     const token = new URLSearchParams(location.search).get('t');
     const marcadas = new Set();
+    let nomesMesTxt = '';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const wd = (iso) => { const [a,m,d] = iso.split('-').map(Number); return DIAS[new Date(Date.UTC(a,m-1,d)).getUTCDay()]; };
 
@@ -84,7 +87,11 @@
         return;
       }
       const nomesMes = d.meses.map((m) => MESES[+m.slice(5) - 1]).join(' e ');
-      document.getElementById('sub').textContent = `Marque os dias em que você PODE servir em ${nomesMes}. Se não puder nenhum, é só salvar sem marcar.`;
+      const jaEscolheu = d.meses.every((m) => d.respondidos.includes(m));
+      document.getElementById('sub').textContent = jaEscolheu
+        ? `Você já respondeu ${nomesMes}. Pode mudar as datas e salvar de novo até a escala sair.`
+        : `Marque os dias em que você PODE servir em ${nomesMes}.`;
+      nomesMesTxt = nomesMes;
       d.marcadas.forEach((x) => marcadas.add(x));
 
       // agrupa ocorrências por dia (pode ter mais de um culto no mesmo dia)
@@ -144,7 +151,7 @@
       });
     }
 
-    document.getElementById('salvar').addEventListener('click', async () => {
+    async function salvar() {
       const msg = document.getElementById('msg');
       msg.className = ''; msg.textContent = 'Salvando…';
       try {
@@ -157,6 +164,15 @@
         msg.className = 'ok-msg'; msg.textContent = d.total ? 'Salvo! Você marcou ' + d.total + (d.total === 1 ? ' dia' : ' dias') + '.' : 'Salvo! Avisamos que você não pode servir nesse período.';
         document.getElementById('fechar2').hidden = false;
       } catch (e) { msg.className = 'erro'; msg.textContent = 'Erro ao salvar. Tente de novo.'; }
+    }
+    document.getElementById('salvar').addEventListener('click', salvar);
+    // não pode nenhum dia: limpa tudo e salva (conta como respondido; o líder vê que a pessoa não vai servir)
+    document.getElementById('nenhum').addEventListener('click', () => {
+      if (!confirm(`Confirmar que você não pode servir em nenhum dia de ${nomesMesTxt}?`)) return;
+      marcadas.clear();
+      document.querySelectorAll('.disp-item, .disp-per').forEach((el) => { el.classList.remove('on'); el.querySelector('input').checked = false; });
+      document.querySelectorAll('.disp-multi').forEach((el) => el.classList.remove('on'));
+      salvar();
     });
 
     // fechar: sempre volta pro app (nunca fecha a aba — no celular isso tirava a pessoa do app)

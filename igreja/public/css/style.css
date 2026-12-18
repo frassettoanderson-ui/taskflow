@@ -1177,3 +1177,7 @@ button > .ic-svg:only-child, .modal-x .ic-svg, .ed-x .ic-svg, .mb2-rem .ic-svg, 
 .fn-vis{ margin-left:6px; padding:2px 8px; border-radius:999px; font-size:.72rem; font-weight:600; background:transparent !important;
   color:var(--muted) !important; border:1px dashed var(--border-2) !important; box-shadow:none !important; }
 .fn-vis.on{ background:var(--verde-bg) !important; color:var(--verde) !important; border:1px solid transparent !important; }
+/* Início: datas já escolhidas (abre a tela para mudar) */
+.mi-aviso.mi-datas-ok{ display:flex; align-items:center; gap:12px; text-decoration:none; color:var(--text); }
+.mi-aviso.mi-datas-ok .mi-aviso-ic{ background:var(--verde-bg); color:var(--verde); }
+.mi-aviso.mi-datas-ok > span:nth-child(2){ flex:1; }

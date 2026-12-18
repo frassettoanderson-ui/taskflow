@@ -144,6 +144,13 @@
         <span class="btn-datas-ic">${ic('calendario')}</span>
         <span><b>Selecionar datas disponíveis</b><small>Escala de ${esc(nomeMes(m.mes))}: marque os dias em que você pode servir</small></span>
         <span class="mm-seta">${ic('chevron')}</span>
+      </a>`).join('')
+    // já escolheu: o cartão mostra o que ficou e abre a mesma tela para mudar (enquanto a escala não sai)
+      + d.meses.filter((m) => m.escolheu).map((m) => `
+      <a class="mi-aviso troca mi-datas-ok" href="${linkDias}">
+        <span class="mi-aviso-ic">${ic('calendario')}</span>
+        <span><b>${m.dias ? `Suas datas de ${esc(nomeMes(m.mes).split(' ')[0])}: ${m.dias} ${m.dias === 1 ? 'dia' : 'dias'}` : `Você avisou que não pode servir em ${esc(nomeMes(m.mes).split(' ')[0])}`}</b><br>Toque para mudar as datas.</span>
+        <span class="mm-seta">${ic('chevron')}</span>
       </a>`).join('');
 
     const cultos = await api('minha/culto').then((r) => (r.ok ? r.json() : [])).catch(() => []);
