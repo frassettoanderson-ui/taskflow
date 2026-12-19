@@ -1092,6 +1092,10 @@
       const outros = geral.ministerios.filter((m) => !meusIds.has(m.id) && m.r < m.t);
       const [aMes, mMes] = mes.split('-').map(Number);
       const antes = MESES[(mMes + 10) % 12].toLowerCase();
+      const prazo = d.prazo ? d.prazo.slice(8, 10) + '/' + d.prazo.slice(5, 7) : '';
+      const regra = prazo ? ` Quem não escolher até ${prazo} fica disponível em todos os dias, e a escala sai nesse dia.` : '';
+      const gerarJa = acessoTotal() ? `<button id="es-gerar" class="pequeno" style="margin-top:10px">Gerar agora</button>
+        <small class="sub-txt" style="display:block;margin-top:4px">quem ainda não escolheu entra como disponível em todos os dias</small>` : '';
 
       // um estado só, no lugar dos 3 passos: o que falta acontecer para a escala sair
       const estado = (cls, icn, tit, txt, extra) => `<div class="painel es-estado ${cls}"><span class="es-estado-ic">${icn}</span>
@@ -1105,14 +1109,14 @@
       } else if (gerado) {
         const em = d.gerado_em_geral ? new Date(d.gerado_em_geral).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
         est = estado('ok', ic('check'), `Escala de ${nomeMes} pronta`,
-          `Gerada automaticamente${em ? ' em ' + em : ''} quando todos escolheram as datas. Dá para ajustar cada dia abaixo.`);
+          `Gerada automaticamente${em ? ' em ' + em : ''}. Dá para ajustar cada dia abaixo.`);
       } else if (faltam) {
         est = estado('atual', ic('grupo'), `Aguardando ${d.lider ? 'a sua equipe' : 'os membros'} escolher as datas`,
-          `${resp} de ${total} já escolheram · ${faltam === 1 ? 'falta 1 pessoa' : 'faltam ' + faltam + ' pessoas'}. A escala sai sozinha quando todos terminarem.`,
-          barra(resp, total));
+          `${resp} de ${total} já escolheram · ${faltam === 1 ? 'falta 1 pessoa' : 'faltam ' + faltam + ' pessoas'}.${regra}`,
+          barra(resp, total) + gerarJa);
       } else {
         est = estado('espera', ic('ampulheta'), 'Sua equipe terminou. Aguardando os outros ministérios',
-          `${geral.resp} de ${geral.total} na igreja já escolheram. Quando todos terminarem, a escala de ${nomeMes} é gerada automaticamente.`,
+          `${geral.resp} de ${geral.total} na igreja já escolheram. A escala de ${nomeMes} sai quando todos terminarem${prazo ? ' ou no dia ' + prazo : ''}.`,
           outros.length ? `<div class="ac-mins" style="margin-top:10px">${outros.map((m) => `<div class="ac-min"><span><span class="min-dot" style="background:${esc(m.cor)}"></span> ${esc(m.nome)}</span><span class="sub-txt">${m.r}/${m.t}</span>
             <div class="es-barra"><i style="width:${m.t ? Math.round(m.r / m.t * 100) : 0}%;background:${esc(m.cor)}"></i></div></div>`).join('')}</div>` : barra(geral.resp, geral.total));
       }
@@ -1217,8 +1221,9 @@
         const bq = p.bloqueio;
         const corpo = (bq ? `<div class="bloq-box">${ic('cadeado')} <b>Bloqueado das escalas</b> de ${dataBR(bq.de)} até ${dataBR(bq.ate)}${bq.motivo ? `<div class="sub-txt">Motivo: ${esc(bq.motivo)}</div>` : ''}${bq.por ? `<div class="sub-txt">por ${esc(bq.por)}</div>` : ''}</div>` : '')
           + (p.bloqueado_mes ? '' : !p.respondeu ? '<p class="desc" style="margin-top:0">Ainda não escolheu as datas.</p>'
-            : p.pelo_lider ? '<p class="desc" style="margin-top:0">Marcado que não vai servir neste mês.</p>'
+            : (p.pelo_lider || !p.datas.length) ? '<p class="desc" style="margin-top:0">Não vai servir neste mês.</p>'
             : `<p class="desc" style="margin-top:0">Pode servir em:</p><div class="esc-chips" style="margin-bottom:12px">${p.datas.map((k) => `<span class="chip-pessoa">${fmt(k)}</span>`).join('')}</div>`)
+          + (!p.bloqueado_mes ? item('datas', ic('calendario'), p.respondeu ? 'Mudar as datas por ' + esc(nome.split(' ')[0]) : 'Escolher as datas por ' + esc(nome.split(' ')[0]), 'se você sabe quando a pessoa pode') : '')
           + (!p.respondeu && !p.bloqueado_mes ? item('lembrar', ic('whatsapp'), 'Lembrar pelo WhatsApp', 'manda o link pra escolher as datas') + item('semdias', ic('proibido'), 'Não vai servir este mês', 'conta como respondido') : '')
           + (bq ? item('editbloq', ic('editar'), 'Mudar o período do bloqueio', '') + item('desbloq', ic('cadeado_aberto'), 'Desbloquear', 'volta a poder ser escalado')
                 : item('bloq', ic('cadeado'), 'Bloquear por um período', 'ex.: disciplina · fica fora das escalas'));
@@ -1230,6 +1235,11 @@
           const url = new URL('disponibilidade.html?t=' + x.token, location.href).href;
           m.fechar();
           mostrarLink(p.nome, url, p.telefone, `Oi, ${nome.split(' ')[0]}! As escalas de ${nomeMes} estão abertas. Escolha aqui os dias em que você pode servir: ${url}`);
+        });
+        if (bt('datas')) bt('datas').addEventListener('click', async () => {
+          const r = await api('escalas/membros/' + p.id + '/token', { method: 'POST' });
+          const x = await r.json(); if (!r.ok) { alert('Não foi possível abrir as datas.'); return; }
+          location.href = 'disponibilidade.html?lider=1&t=' + encodeURIComponent(x.token);
         });
         const formBloq = () => {
           m.fechar();
@@ -1267,6 +1277,7 @@
       const bg = document.getElementById('es-gerar');
       if (bg && !bg.disabled) bg.addEventListener('click', async () => {
         if (gerado && !confirm('Gerar de novo? O que foi gerado automático é refeito; o que você escalou na mão fica.')) return;
+        if (!gerado && !confirm(`Gerar a escala de ${nomeMes} agora? Quem ainda não escolheu as datas entra como disponível em todos os dias.`)) return;
         bg.disabled = true; bg.textContent = 'Gerando…';
         const r = await api('escalas/meses/' + mes + '/gerar', { method: 'POST' });
         const x = await r.json();

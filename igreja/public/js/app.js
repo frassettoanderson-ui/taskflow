@@ -2282,7 +2282,9 @@ function marcarAniversarioNoMenu(qtd) {
   if (!cadastroPendente && me.usuario.membro_id) {
     try { const rc = await api('minha/culto'); if (rc.ok) cultoAgora = (await rc.json()).length > 0; } catch (e) { /* segue normal */ }
   }
-  navegar(cultoAgora ? 'culto' : inicio);
+  const ir = new URLSearchParams(location.search).get('ir');   // volta de outra tela (ex.: líder escolhendo datas por alguém)
+  if (ir) history.replaceState(null, '', location.pathname);
+  navegar(cultoAgora && !ir ? 'culto' : (ir && !cadastroPendente ? ir : inicio));
   if (me.usuario.senha_provisoria) trocaSenhaObrigatoria(() => { if (!cadastroPendente) versiculoDoDia(); });
   else if (!cadastroPendente) versiculoDoDia();
 

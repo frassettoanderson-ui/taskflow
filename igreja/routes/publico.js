@@ -89,7 +89,9 @@ router.get('/disponibilidade/:token', dispLimiter, async (req, res) => {
   const resp = meses.length ? (await db.query(
     'SELECT mes FROM disponibilidade_respostas WHERE membro_id=$1 AND mes = ANY($2)', [me.id, meses]
   )).rows.map((r) => r.mes.trim()) : [];
-  res.json({ membro: me.nome, igreja: igr.rows[0] ? igr.rows[0].nome : '', meses, respondidos: resp, ocorrencias: out, marcadas: marc });
+  const { prazoDoMes } = require('./escalas');
+  res.json({ membro: me.nome, igreja: igr.rows[0] ? igr.rows[0].nome : '', meses, respondidos: resp, ocorrencias: out, marcadas: marc,
+    prazo: meses.length ? prazoDoMes(meses[0]) : null });
 });
 
 router.post('/disponibilidade/:token', dispLimiter, async (req, res) => {

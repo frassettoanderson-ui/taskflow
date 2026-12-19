@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark light" />
   <script src="js/icones.js?v=35"></script>
   <script src="js/tema.js?v=35"></script>
-  <link rel="stylesheet" href="css/style.css?v=38" />
+  <link rel="stylesheet" href="css/style.css?v=39" />
   <style>
     .disp-wrap { width:min(460px,94vw); margin:24px auto; }
     .disp-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:22px 18px; box-shadow:var(--shadow-sm); }
@@ -70,6 +70,7 @@
     const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
     const DIAS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
     const token = new URLSearchParams(location.search).get('t');
+    const peloLider = new URLSearchParams(location.search).get('lider') === '1';   // o líder escolhendo pela pessoa
     const marcadas = new Set();
     let nomesMesTxt = '';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -81,16 +82,21 @@
       try { const r = await fetch('api/publico/disponibilidade/' + encodeURIComponent(token)); d = await r.json(); if (!r.ok) throw new Error(d.erro); }
       catch (e) { document.getElementById('sub').textContent = 'Link inválido ou expirado.'; return; }
 
-      document.getElementById('titulo').textContent = 'Olá, ' + d.membro.split(' ')[0] + '!';
+      const nomeP = d.membro.split(' ')[0].charAt(0).toUpperCase() + d.membro.split(' ')[0].slice(1).toLowerCase();
+      document.getElementById('titulo').textContent = peloLider ? 'Datas de ' + nomeP : 'Olá, ' + nomeP + '!';
+      if (peloLider) document.getElementById('nenhum').textContent = nomeP + ' não pode servir em nenhum dia';
       if (!d.meses.length) {
         document.getElementById('sub').textContent = 'Ainda não há mês aberto para marcar. Quando a liderança liberar, use este mesmo link.';
         return;
       }
       const nomesMes = d.meses.map((m) => MESES[+m.slice(5) - 1]).join(' e ');
       const jaEscolheu = d.meses.every((m) => d.respondidos.includes(m));
-      document.getElementById('sub').textContent = jaEscolheu
+      const prazo = d.prazo ? d.prazo.slice(8, 10) + '/' + d.prazo.slice(5, 7) : '';
+      document.getElementById('sub').textContent = peloLider
+        ? `Marque os dias em que ${nomeP} pode servir em ${nomesMes}. Você está escolhendo no lugar da pessoa.`
+        : jaEscolheu
         ? `Você já respondeu ${nomesMes}. Pode mudar as datas e salvar de novo até a escala sair.`
-        : `Marque os dias em que você PODE servir em ${nomesMes}.`;
+        : `Marque os dias em que você PODE servir em ${nomesMes}.${prazo ? ` Se não escolher até ${prazo}, você fica disponível em todos os dias.` : ''}`;
       nomesMesTxt = nomesMes;
       d.marcadas.forEach((x) => marcadas.add(x));
 
@@ -161,14 +167,14 @@
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.erro);
-        msg.className = 'ok-msg'; msg.textContent = d.total ? 'Salvo! Você marcou ' + d.total + (d.total === 1 ? ' dia' : ' dias') + '.' : 'Salvo! Avisamos que você não pode servir nesse período.';
+        msg.className = 'ok-msg'; msg.textContent = d.total ? (peloLider ? 'Salvo! ' + d.total + (d.total === 1 ? ' dia marcado' : ' dias marcados') + '.' : 'Salvo! Você marcou ' + d.total + (d.total === 1 ? ' dia' : ' dias') + '.') : (peloLider ? 'Salvo! Marcado que a pessoa não pode servir nesse período.' : 'Salvo! Avisamos que você não pode servir nesse período.');
         document.getElementById('fechar2').hidden = false;
       } catch (e) { msg.className = 'erro'; msg.textContent = 'Erro ao salvar. Tente de novo.'; }
     }
     document.getElementById('salvar').addEventListener('click', salvar);
     // não pode nenhum dia: limpa tudo e salva (conta como respondido; o líder vê que a pessoa não vai servir)
     document.getElementById('nenhum').addEventListener('click', () => {
-      if (!confirm(`Confirmar que você não pode servir em nenhum dia de ${nomesMesTxt}?`)) return;
+      if (!confirm(peloLider ? `Confirmar que a pessoa não pode servir em nenhum dia de ${nomesMesTxt}?` : `Confirmar que você não pode servir em nenhum dia de ${nomesMesTxt}?`)) return;
       marcadas.clear();
       document.querySelectorAll('.disp-item, .disp-per').forEach((el) => { el.classList.remove('on'); el.querySelector('input').checked = false; });
       document.querySelectorAll('.disp-multi').forEach((el) => el.classList.remove('on'));
@@ -176,7 +182,7 @@
     });
 
     // fechar: sempre volta pro app (nunca fecha a aba — no celular isso tirava a pessoa do app)
-    function fechar() { location.replace('index.html'); }
+    function fechar() { location.replace(peloLider ? 'index.html?ir=escalas-escalar' : 'index.html'); }
     document.getElementById('fechar').addEventListener('click', fechar);
     document.getElementById('fechar2').addEventListener('click', fechar);
 

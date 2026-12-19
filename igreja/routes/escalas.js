@@ -1125,7 +1125,7 @@ router.get('/meses/:mes', async (req, res) => {
       ministerios: Object.values(porMin).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')) };
   }
   res.json({
-    mes, status, geral, gerado_em_geral: st ? st.gerado_em : null, status_geral: st ? st.status : 'fechado',
+    mes, status, geral, gerado_em_geral: st ? st.gerado_em : null, status_geral: st ? st.status : 'fechado', prazo: prazoDoMes(mes),
     liberado_por: st ? st.liberado_por : '', liberado_em: st ? st.liberado_em : null, gerado_em: st ? st.gerado_em : null,
     pode_liberar: podeLiberar(req.session.usuario),
     lider: !!req.escopo,
@@ -1214,6 +1214,14 @@ router.post('/meses/:mes/gerar', async (req, res) => {
 // Geração automática: quando TODOS os ministérios do mês terminaram de escolher as datas,
 // a escala do mês inteiro é gerada sozinha (uma vez; depois o pastor pode gerar de novo na mão).
 const gerando = new Set();
+// Prazo para escolher as datas: dia 25 do mês anterior. Depois dele, quem não escolheu conta como disponível em todos os dias.
+function prazoDoMes(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  const d = new Date(Date.UTC(a, m - 2, 25));
+  return d.toISOString().slice(0, 10);
+}
+const hojeSP = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+router.prazoDoMes = prazoDoMes;
 async function gerarAutoSeCompleto(igId, mes) {
   const k = igId + '|' + mes;
   if (gerando.has(k)) return false;
@@ -1221,7 +1229,8 @@ async function gerarAutoSeCompleto(igId, mes) {
   try {
     const { st, occs, pessoas, resp, bloqMes } = await dadosDoMes(igId, mes, null);
     if (!st || st.status !== 'aberto' || !pessoas.length || !occs.some((o) => o.nec.length)) return false;
-    if (pessoas.some((p) => !resp[p.id] && !bloqMes(p.id))) return false;
+    const falta = pessoas.some((p) => !resp[p.id] && !bloqMes(p.id));
+    if (falta && hojeSP() < prazoDoMes(mes)) return false;   // ainda no prazo: espera todo mundo escolher
     const r = await gerarMes(igId, mes, null);
     return r.code === 200;
   } catch (e) { console.error('gerar automático', e); return false; } finally { gerando.delete(k); }
@@ -1239,11 +1248,11 @@ async function gerarMes(igId, mes, sc) {
   if (!st) return res.status(400).json({ erro: 'O mês ainda não foi liberado pelo pastor.' });
   const occs = todas.filter((o) => o.nec.length);
   if (!occs.length) return res.status(400).json({ erro: sc ? 'Nenhum culto/evento deste mês usa os seus ministérios.' : 'Nenhum culto/evento deste mês tem ministérios configurados.' });
-  const pend = pessoas.filter((p) => !resp[p.id] && !bloqMes(p.id));
-  if (pend.length) return res.status(400).json({ erro: `Ainda falta ${pend.length} pessoa(s) marcar os dias.`, pendentes: pend.map((p) => p.nome) });
-
   const pessoaIds = new Set(pessoas.map((p) => p.id));
   const disp = {}; Object.entries(dias).forEach(([mid, ds]) => (disp[mid] = new Set(ds)));
+  // quem não escolheu as datas fica disponível em todos os dias do mês (regra da igreja)
+  const todosDias = [...new Set(occs.map((o) => o.data))];
+  pessoas.filter((p) => !resp[p.id]).forEach((p) => (disp[p.id] = new Set(todosDias)));
   const podeDia = (mid, data, hora) => !bloqueadoEm(bloq, mid, data)
     && !!disp[mid] && (disp[mid].has(data) || (!!hora && disp[mid].has(data + ' ' + hora)));
 

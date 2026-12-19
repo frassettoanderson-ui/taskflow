@@ -87,3 +87,15 @@ app.use(BASE || '/', router);
 app.listen(PORT, () => {
   console.log(`Igreja financeiro na porta ${PORT}${BASE ? ' (base ' + BASE + ')' : ''}`);
 });
+
+// De hora em hora: mês aberto cujo prazo de escolher as datas já passou → gera a escala sozinha
+// (quem não escolheu entra como disponível em todos os dias)
+const { gerarAutoMesesAbertos } = require('./routes/escalas');
+async function gerarVencidos() {
+  try {
+    const ig = (await require('./db').query(`SELECT DISTINCT igreja_id FROM escala_meses WHERE status='aberto'`)).rows;
+    for (const r of ig) await gerarAutoMesesAbertos(r.igreja_id);
+  } catch (e) { console.error('gerar vencidos', e.message); }
+}
+setTimeout(gerarVencidos, 60 * 1000);
+setInterval(gerarVencidos, 60 * 60 * 1000);
