@@ -1255,6 +1255,7 @@ async function gerarAutoMesesAbertos(igId) {
 }
 router.gerarAutoMesesAbertos = gerarAutoMesesAbertos;
 
+const menorLista = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
 async function gerarMes(igId, mes, sc) {
   const res = { status(code) { return { json: (json) => ({ code, json }) }; }, json: (json) => ({ code: 200, json }) };
   const { st, occs: todas, pessoas, resp, dias, bloq, bloqMes } = await dadosDoMes(igId, mes, sc);
@@ -1306,12 +1307,22 @@ async function gerarMes(igId, mes, sc) {
       `SELECT s.evento_id, s.funcao_id, s.membro_id, s.ministerio_id, to_char(e.data,'YYYY-MM-DD') AS data
          FROM escalas s JOIN eventos e ON e.id=s.evento_id WHERE e.igreja_id=$1 AND e.data BETWEEN $2 AND $3`, [igId, ini, fim]
     )).rows;
+    // Monta a escala em memória. A montagem é "gulosa" (vaga por vaga), então às vezes ela se fecha num beco
+    // (ex.: usa de manhã o único casal que podia à noite). Por isso monta várias vezes, mudando só os desempates,
+    // e fica com a melhor: menos vagas em aberto → menos cultos seguidos no mesmo ministério → mais equilibrada → mais espalhada (em cultos, não em dias).
+    const montar = (tentativa) => {
+    let semente = tentativa * 2654435761 >>> 0;
+    const sorteio = () => { semente = (semente + 0x6D2B79F5) >>> 0; let t = semente; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const peso = {}; const desempate = (id) => (tentativa ? (peso[id] = peso[id] ?? sorteio()) : id);
     const ocupado = new Set(), noMes = {}, noMin = {}, preenchido = {}, noEvento = new Set();
-    const servDias = {};   // pessoa -> [{ d: dia (número), min }] para espalhar no mês e evitar dias seguidos
-    const diaN = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5;
+    // posição de cada culto no mês (1º, 2º, 3º…): o espaçamento conta em CULTOS, não em dias
+    // (ex.: domingo 10 e domingo 17 são cultos seguidos, mesmo com 7 dias entre eles)
+    const pos = {};
+    [...occs].sort((a, b) => (a.data + (a.hora || '')).localeCompare(b.data + (b.hora || ''))).forEach((o, i) => (pos[o.id] = i));
+    const servDias = {};   // pessoa -> [{ c: posição do culto, min }] para espalhar no mês e evitar cultos seguidos
     const marca = (mid, data, minId, evId) => {
       ocupado.add(mid + '|' + data); noMes[mid] = (noMes[mid] || 0) + 1; if (evId) noEvento.add(mid + '|' + evId);
-      (servDias[mid] = servDias[mid] || []).push({ d: diaN(data), min: minId });
+      if (evId != null && pos[evId] != null) (servDias[mid] = servDias[mid] || []).push({ c: pos[evId], min: minId });
       noMin[mid + '|' + minId] = (noMin[mid + '|' + minId] || 0) + 1;
     };
     ja.forEach((r) => { marca(r.membro_id, r.data, r.ministerio_id, r.evento_id); preenchido[r.evento_id + '|' + r.funcao_id] = (preenchido[r.evento_id + '|' + r.funcao_id] || 0) + 1; });
@@ -1326,16 +1337,17 @@ async function gerarMes(igId, mes, sc) {
       const unid = n.casal ? Math.ceil(falta / 2) : falta;
       for (let i = 0; i < unid; i++) vagas.push({ o, n });
     }
+    if (tentativa) for (let i = vagas.length - 1; i > 0; i--) { const j = Math.floor(sorteio() * (i + 1)); [vagas[i], vagas[j]] = [vagas[j], vagas[i]]; }
 
-    // dia seguido (véspera ou dia seguinte) servindo: no mesmo ministério não pode; em outro, evita
-    const seguido = (mid, data, minId) => (servDias[mid] || []).some((x) => Math.abs(x.d - diaN(data)) === 1 && (minId == null || x.min === minId));
-    // distância (em dias) até o culto mais próximo que a pessoa já tem no mês — quanto maior, melhor espalhado
-    const folga = (mid, data) => Math.min(14, ...(servDias[mid] || []).map((x) => Math.abs(x.d - diaN(data))));
+    // culto seguido (o culto anterior ou o próximo do mês): no mesmo ministério não pode; em outro, evita
+    const seguido = (mid, evId, minId) => (servDias[mid] || []).some((x) => Math.abs(x.c - pos[evId]) === 1 && (minId == null || x.min === minId));
+    // quantos cultos de distância até o culto mais próximo que a pessoa já tem — quanto mais, melhor espalhado
+    const folga = (mid, evId) => Math.min(99, ...(servDias[mid] || []).map((x) => Math.abs(x.c - pos[evId])));
     const candidatos = (v) => {
       const base = candidatosBase(v);
-      const semSeguido = base.filter((p) => !seguido(p.id, v.o.data, v.n.ministerio_id)
-        && !(v.n.casal && p.conjuge_id && seguido(p.conjuge_id, v.o.data, v.n.ministerio_id)));
-      return semSeguido.length ? semSeguido : base;   // só repete dia seguido se não houver mais ninguém
+      const semSeguido = base.filter((p) => !seguido(p.id, v.o.id, v.n.ministerio_id)
+        && !(v.n.casal && p.conjuge_id && seguido(p.conjuge_id, v.o.id, v.n.ministerio_id)));
+      return semSeguido.length ? semSeguido : base;   // só repete culto seguido se não houver mais ninguém
     };
     const candidatosBase = (v) => {
       const d = v.o.data;
@@ -1364,27 +1376,24 @@ async function gerarMes(igId, mes, sc) {
       const c = v.n.casal ? p.conjuge_id : null;
       const dv = desvio(p.id, v.n.ministerio_id);
       const jt = junto(p, v) ? 1 : 0;
-      const sg = seguido(p.id, v.o.data) || (c && seguido(c, v.o.data)) ? 1 : 0;
-      const fg = Math.min(folga(p.id, v.o.data), c ? folga(c, v.o.data) : 14);
+      const sg = seguido(p.id, v.o.id) || (c && seguido(c, v.o.id)) ? 1 : 0;
+      const fg = Math.min(folga(p.id, v.o.id), c ? folga(c, v.o.id) : 99);
       return [
         (noMes[p.id] || 0) + (c ? noMes[c] || 0 : 0) + dv - jt, // 1º: quem serviu menos no mês (+ peso de repetir o mesmo ministério; cônjuge no culto conta a favor)
-        sg,                                                    // 2º: evita dia seguido (mesmo em outro ministério)
+        sg,                                                    // 2º: evita culto seguido (mesmo em outro ministério)
         1 - jt,                                                // 3º: cônjuge já está neste culto
-        -Math.min(fg, 7),                                      // 4º: espalha no mês (mais longe do último culto da pessoa)
+        -fg,                                                   // 4º: espalha no mês (mais cultos de distância do mais próximo da pessoa)
         dv,                                                    // 5º: divide entre os ministérios da pessoa
         noMin[p.id + '|' + v.n.ministerio_id] || 0,            // 3º: menos vezes neste ministério
         livres(p.id),                                          // 4º: quem tem menos dias livres
         hist[p.id] || 0,                                       // 5º: histórico geral
-        p.id,
+        desempate(p.id),
       ];
     };
     const menor = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
 
-    const faltando = {}; let escalados = 0;
-    const inserir = (mid, v) => client.query(
-      `INSERT INTO escalas (igreja_id, evento_id, ministerio_id, membro_id, funcao_id, auto) VALUES ($1,$2,$3,$4,$5,TRUE)
-       ON CONFLICT DO NOTHING`, [igId, v.o.id, v.n.ministerio_id, mid, v.n.funcao_id]
-    );
+    const faltando = {}; let escalados = 0, faltam = 0;
+    const picks = [];
     while (vagas.length) {
       // a vaga mais difícil primeiro (menos gente que pode)
       let melhorI = -1, melhorC = null;
@@ -1396,13 +1405,106 @@ async function gerarMes(igId, mes, sc) {
       if (!melhorC.length) {
         const k = v.o.id + '|' + v.n.funcao_id;
         faltando[k] = faltando[k] || { data: v.o.data, titulo: v.o.titulo, hora: v.o.hora, ministerio: v.n.ministerio, funcao: v.n.funcao, faltam: 0 };
-        faltando[k].faltam += v.n.casal ? 2 : 1;
+        faltando[k].faltam += v.n.casal ? 2 : 1; faltam += v.n.casal ? 2 : 1;
         continue;
       }
       let esc = melhorC[0], escN = nota(esc, v);
       for (const p of melhorC.slice(1)) { const n = nota(p, v); if (menor(n, escN)) { esc = p; escN = n; } }
-      await inserir(esc.id, v); marca(esc.id, v.o.data, v.n.ministerio_id, v.o.id); escalados++;
-      if (v.n.casal) { await inserir(esc.conjuge_id, v); marca(esc.conjuge_id, v.o.data, v.n.ministerio_id, v.o.id); escalados++; }
+      picks.push([esc.id, v]); marca(esc.id, v.o.data, v.n.ministerio_id, v.o.id); escalados++;
+      if (v.n.casal) { picks.push([esc.conjuge_id, v]); marca(esc.conjuge_id, v.o.data, v.n.ministerio_id, v.o.id); escalados++; }
+    }
+    // nota da montagem inteira (menor = melhor)
+    let segMin = 0, segQq = 0, quad = 0, perto = 0;
+    for (const [mid, lista] of Object.entries(servDias)) {
+      const ls = [...lista].sort((a, b) => a.c - b.c);
+      for (let i = 1; i < ls.length; i++) {
+        const dist = ls[i].c - ls[i - 1].c;
+        if (dist === 1) { segQq++; if (ls[i].min === ls[i - 1].min) segMin++; }
+        perto += 1 / Math.max(1, dist) ** 2;  // cultos próximos pesam muito mais que cultos distantes
+      }
+      quad += (noMes[mid] || 0) ** 2;          // equilíbrio: penaliza quem ficou com muito mais que os outros
+    }
+    return { picks, faltando, escalados, nota: [faltam, segMin, quad, Math.round(perto * 1000), segQq, tentativa] };
+    };
+    let melhor = null;
+    const t0 = Date.now();
+    for (let t = 0; t < 400 && (t < 20 || Date.now() - t0 < 4000); t++) {
+      const r = montar(t);
+      if (!melhor || menorLista(r.nota, melhor.nota)) melhor = r;
+    }
+    const { faltando, escalados } = melhor;
+
+    // ── Ajuste fino: troca pessoas entre cultos (e põe quem está livre) enquanto a escala melhorar ──
+    // mesma ordem de prioridade: sem cultos seguidos no mesmo ministério → equilíbrio → casal junto → bem espalhado
+    const posG = {};
+    [...occs].sort((x, y) => (x.data + (x.hora || '')).localeCompare(y.data + (y.hora || ''))).forEach((o, i) => (posG[o.id] = i));
+    const unidades = [];
+    for (let i = 0; i < melhor.picks.length; i++) {
+      const [mid, v] = melhor.picks[i];
+      if (v.n.casal && melhor.picks[i + 1] && melhor.picks[i + 1][1] === v) { unidades.push({ v, ids: [mid, melhor.picks[i + 1][0]] }); i++; }
+      else unidades.push({ v, ids: [mid] });
+    }
+    const conj = {}; Object.values(aptos).flat().forEach((a) => (conj[a.id] = a.conjuge_id));
+    const fixos = ja.map((r) => ({ id: r.membro_id, ev: r.evento_id, data: r.data, min: r.ministerio_id }));
+    const cabe = (ids, v) => {   // as pessoas podem estar neste culto/função?
+      const ap = aptos[v.n.funcao_id] || [];
+      if (!ap.some((a) => a.id === ids[0])) return false;
+      return ids.every((id, k) => !bloqueadoEm(bloq, id, v.o.data)
+        && (podeDia(id, v.o.data, v.o.hora) || (k === 1 && !pessoaIds.has(id))));
+    };
+    const avaliar = () => {
+      const serv = {}, porData = new Set();
+      const add = (id, ev, data, min) => {
+        const k = id + '|' + data; if (porData.has(k)) return false; porData.add(k);
+        (serv[id] = serv[id] || []).push({ c: posG[ev] ?? -99, min, ev }); return true;
+      };
+      for (const f of fixos) add(f.id, f.ev, f.data, f.min);
+      for (const u of unidades) for (const id of u.ids) if (!add(id, u.v.o.id, u.v.o.data, u.v.n.ministerio_id)) return null;
+      let segMin = 0, segQq = 0, quad = 0, perto = 0, juntos = 0;
+      for (const [id, l] of Object.entries(serv)) {
+        const ls = l.filter((x) => x.c >= 0).sort((x, y) => x.c - y.c);
+        for (let i = 1; i < ls.length; i++) {
+          const dist = ls[i].c - ls[i - 1].c;
+          if (dist === 1) { segQq++; if (ls[i].min === ls[i - 1].min) segMin++; }
+          perto += 1 / Math.max(1, dist) ** 2;
+        }
+        quad += l.length ** 2;
+        const c = conj[id];
+        if (c && serv[c] && id < c) juntos += l.filter((x) => serv[c].some((y) => y.ev === x.ev && y.min !== x.min)).length;
+      }
+      return [segMin, quad, -juntos, Math.round(perto * 1000), segQq];
+    };
+    let atual = avaliar();
+    for (let rodada = 0; atual && rodada < 6; rodada++) {
+      let melhorou = false;
+      for (let i = 0; i < unidades.length; i++) {
+        const u = unidades[i];
+        // 1) trocar com outra unidade da mesma função
+        for (let j = i + 1; j < unidades.length; j++) {
+          const w = unidades[j];
+          if (w.v.n.funcao_id !== u.v.n.funcao_id || w.v.o.id === u.v.o.id || w.ids.length !== u.ids.length) continue;
+          if (!cabe(w.ids, u.v) || !cabe(u.ids, w.v)) continue;
+          [u.ids, w.ids] = [w.ids, u.ids];
+          const n = avaliar();
+          if (n && menorLista(n, atual)) { atual = n; melhorou = true; } else [u.ids, w.ids] = [w.ids, u.ids];
+        }
+        // 2) pôr outra pessoa apta no lugar
+        for (const a of aptos[u.v.n.funcao_id] || []) {
+          const novos = u.v.n.casal ? [a.id, a.conjuge_id] : [a.id];
+          if (novos.includes(u.ids[0]) || (u.v.n.casal && !a.conjuge_id) || !cabe(novos, u.v)) continue;
+          const antes = u.ids; u.ids = novos;
+          const n = avaliar();
+          if (n && menorLista(n, atual)) { atual = n; melhorou = true; } else u.ids = antes;
+        }
+      }
+      if (!melhorou) break;
+    }
+    if (atual) melhor.picks = unidades.flatMap((u) => u.ids.map((id) => [id, u.v]));
+
+    for (const [mid, v] of melhor.picks) {
+      await client.query(
+        `INSERT INTO escalas (igreja_id, evento_id, ministerio_id, membro_id, funcao_id, auto) VALUES ($1,$2,$3,$4,$5,TRUE)
+         ON CONFLICT DO NOTHING`, [igId, v.o.id, v.n.ministerio_id, mid, v.n.funcao_id]);
     }
     // o mês só vira "escalado" quando o pastor gera o todo (o líder gera só a parte dele)
     if (!sc) await client.query(`UPDATE escala_meses SET status='escalado', gerado_em=NOW() WHERE igreja_id=$1 AND mes=$2`, [igId, mes]);
