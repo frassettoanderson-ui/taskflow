@@ -1307,8 +1307,11 @@ async function gerarMes(igId, mes, sc) {
          FROM escalas s JOIN eventos e ON e.id=s.evento_id WHERE e.igreja_id=$1 AND e.data BETWEEN $2 AND $3`, [igId, ini, fim]
     )).rows;
     const ocupado = new Set(), noMes = {}, noMin = {}, preenchido = {}, noEvento = new Set();
+    const servDias = {};   // pessoa -> [{ d: dia (número), min }] para espalhar no mês e evitar dias seguidos
+    const diaN = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5;
     const marca = (mid, data, minId, evId) => {
       ocupado.add(mid + '|' + data); noMes[mid] = (noMes[mid] || 0) + 1; if (evId) noEvento.add(mid + '|' + evId);
+      (servDias[mid] = servDias[mid] || []).push({ d: diaN(data), min: minId });
       noMin[mid + '|' + minId] = (noMin[mid + '|' + minId] || 0) + 1;
     };
     ja.forEach((r) => { marca(r.membro_id, r.data, r.ministerio_id, r.evento_id); preenchido[r.evento_id + '|' + r.funcao_id] = (preenchido[r.evento_id + '|' + r.funcao_id] || 0) + 1; });
@@ -1324,7 +1327,17 @@ async function gerarMes(igId, mes, sc) {
       for (let i = 0; i < unid; i++) vagas.push({ o, n });
     }
 
+    // dia seguido (véspera ou dia seguinte) servindo: no mesmo ministério não pode; em outro, evita
+    const seguido = (mid, data, minId) => (servDias[mid] || []).some((x) => Math.abs(x.d - diaN(data)) === 1 && (minId == null || x.min === minId));
+    // distância (em dias) até o culto mais próximo que a pessoa já tem no mês — quanto maior, melhor espalhado
+    const folga = (mid, data) => Math.min(14, ...(servDias[mid] || []).map((x) => Math.abs(x.d - diaN(data))));
     const candidatos = (v) => {
+      const base = candidatosBase(v);
+      const semSeguido = base.filter((p) => !seguido(p.id, v.o.data, v.n.ministerio_id)
+        && !(v.n.casal && p.conjuge_id && seguido(p.conjuge_id, v.o.data, v.n.ministerio_id)));
+      return semSeguido.length ? semSeguido : base;   // só repete dia seguido se não houver mais ninguém
+    };
+    const candidatosBase = (v) => {
       const d = v.o.data;
       return (aptos[v.n.funcao_id] || []).filter((p) => {
         if (!podeDia(p.id, d, v.o.hora) || ocupado.has(p.id + '|' + d)) return false;
@@ -1351,10 +1364,14 @@ async function gerarMes(igId, mes, sc) {
       const c = v.n.casal ? p.conjuge_id : null;
       const dv = desvio(p.id, v.n.ministerio_id);
       const jt = junto(p, v) ? 1 : 0;
+      const sg = seguido(p.id, v.o.data) || (c && seguido(c, v.o.data)) ? 1 : 0;
+      const fg = Math.min(folga(p.id, v.o.data), c ? folga(c, v.o.data) : 14);
       return [
         (noMes[p.id] || 0) + (c ? noMes[c] || 0 : 0) + dv - jt, // 1º: quem serviu menos no mês (+ peso de repetir o mesmo ministério; cônjuge no culto conta a favor)
-        1 - jt,                                                // 2º: cônjuge já está neste culto
-        dv,                                                    // 3º: divide entre os ministérios da pessoa
+        sg,                                                    // 2º: evita dia seguido (mesmo em outro ministério)
+        1 - jt,                                                // 3º: cônjuge já está neste culto
+        -Math.min(fg, 7),                                      // 4º: espalha no mês (mais longe do último culto da pessoa)
+        dv,                                                    // 5º: divide entre os ministérios da pessoa
         noMin[p.id + '|' + v.n.ministerio_id] || 0,            // 3º: menos vezes neste ministério
         livres(p.id),                                          // 4º: quem tem menos dias livres
         hist[p.id] || 0,                                       // 5º: histórico geral
