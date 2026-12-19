@@ -1197,6 +1197,7 @@
         const status = (p) => p.bloqueio && filtro === 'bloq' ? `<span class="st st-bloq">${ic('cadeado')} até ${dataBR(p.bloqueio.ate).slice(0, 5)}</span>`
           : (p.bloqueio ? '<span class="st-cad" title="bloqueado parte do mês">' + ic('cadeado') + '</span> ' : '') + (!p.respondeu ? '<span class="st st-aberto">falta</span>'
           : p.pelo_lider ? '<span class="sub-txt">não vai servir</span>'
+          : d.modo === 'nao_pode' ? `<span class="st st-ok">${ic('check')} ${p.dias ? 'não pode ' + p.dias : 'todos os dias'}</span>`
           : `<span class="st st-ok">${ic('check')} ${p.dias} ${p.dias === 1 ? 'dia' : 'dias'}</span>`);
         const desenhar = () => {
           document.getElementById('ac-filtros').innerHTML =
@@ -1221,8 +1222,9 @@
         const bq = p.bloqueio;
         const corpo = (bq ? `<div class="bloq-box">${ic('cadeado')} <b>Bloqueado das escalas</b> de ${dataBR(bq.de)} até ${dataBR(bq.ate)}${bq.motivo ? `<div class="sub-txt">Motivo: ${esc(bq.motivo)}</div>` : ''}${bq.por ? `<div class="sub-txt">por ${esc(bq.por)}</div>` : ''}</div>` : '')
           + (p.bloqueado_mes ? '' : !p.respondeu ? '<p class="desc" style="margin-top:0">Ainda não escolheu as datas.</p>'
-            : (p.pelo_lider || !p.datas.length) ? '<p class="desc" style="margin-top:0">Não vai servir neste mês.</p>'
-            : `<p class="desc" style="margin-top:0">Pode servir em:</p><div class="esc-chips" style="margin-bottom:12px">${p.datas.map((k) => `<span class="chip-pessoa">${fmt(k)}</span>`).join('')}</div>`)
+            : p.pelo_lider || (d.modo !== 'nao_pode' && !p.datas.length) ? '<p class="desc" style="margin-top:0">Não vai servir neste mês.</p>'
+            : d.modo === 'nao_pode' && !p.datas.length ? '<p class="desc" style="margin-top:0">Pode em todos os dias.</p>'
+            : `<p class="desc" style="margin-top:0">${d.modo === 'nao_pode' ? 'Não pode em:' : 'Pode servir em:'}</p><div class="esc-chips" style="margin-bottom:12px">${p.datas.map((k) => `<span class="chip-pessoa">${fmt(k)}</span>`).join('')}</div>`)
           + (!p.bloqueado_mes ? item('datas', ic('calendario'), p.respondeu ? 'Mudar as datas por ' + esc(nome.split(' ')[0]) : 'Escolher as datas por ' + esc(nome.split(' ')[0]), 'se você sabe quando a pessoa pode') : '')
           + (!p.respondeu && !p.bloqueado_mes ? item('lembrar', ic('whatsapp'), 'Lembrar pelo WhatsApp', 'manda o link pra escolher as datas') + item('semdias', ic('proibido'), 'Não vai servir este mês', 'conta como respondido') : '')
           + (bq ? item('editbloq', ic('editar'), 'Mudar o período do bloqueio', '') + item('desbloq', ic('cadeado_aberto'), 'Desbloquear', 'volta a poder ser escalado')

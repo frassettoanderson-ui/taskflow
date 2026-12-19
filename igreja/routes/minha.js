@@ -65,8 +65,10 @@ router.get('/', async (req, res) => {
               AND me.bloq_de <= to_date(em.mes || '-01','YYYY-MM-DD')
               AND me.bloq_ate >= (to_date(em.mes || '-01','YYYY-MM-DD') + INTERVAL '1 month - 1 day')::date)) AS respondeu,
             (r.membro_id IS NOT NULL) AS escolheu,
-            (SELECT COUNT(DISTINCT d.data)::int FROM disponibilidades d
-              WHERE d.membro_id=$2 AND to_char(d.data,'YYYY-MM')=em.mes) AS dias
+            COALESCE(em.modo, 'nao_pode') AS modo,
+            CASE WHEN COALESCE(em.modo, 'nao_pode')='nao_pode'
+              THEN (SELECT COUNT(DISTINCT d.data)::int FROM indisponibilidades d WHERE d.membro_id=$2 AND to_char(d.data,'YYYY-MM')=em.mes)
+              ELSE (SELECT COUNT(DISTINCT d.data)::int FROM disponibilidades d WHERE d.membro_id=$2 AND to_char(d.data,'YYYY-MM')=em.mes) END AS dias
        FROM escala_meses em JOIN membros me ON me.id=$2
        LEFT JOIN disponibilidade_respostas r ON r.mes=em.mes AND r.membro_id=$2
       WHERE em.igreja_id=$1 AND em.status='aberto' AND em.mes >= to_char(CURRENT_DATE,'YYYY-MM') ORDER BY em.mes`, [igId, mid])).rows;

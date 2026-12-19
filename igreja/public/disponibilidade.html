@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark light" />
   <script src="js/icones.js?v=35"></script>
   <script src="js/tema.js?v=35"></script>
-  <link rel="stylesheet" href="css/style.css?v=39" />
+  <link rel="stylesheet" href="css/style.css?v=40" />
   <style>
     .disp-wrap { width:min(460px,94vw); margin:24px auto; }
     .disp-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:22px 18px; box-shadow:var(--shadow-sm); }
@@ -43,6 +43,12 @@
     .disp-per b { font-size:1rem; }
     .disp-fechar { position:absolute; top:12px; right:12px; width:38px; height:38px; padding:0; border-radius:50%;
       background:var(--surface-2); color:var(--text); border:1px solid var(--border); font-size:20px; line-height:1; box-shadow:none; }
+    /* mês em que se marca os dias que NÃO pode: marcado fica vermelho */
+    .disp-mes.nao label.disp-item.on, .disp-mes.nao .disp-multi.on { border-color:var(--vermelho); background:var(--vermelho-bg); }
+    .disp-mes.nao label.disp-per.on { border-color:var(--vermelho); }
+    .disp-mes.nao input { accent-color:var(--vermelho); }
+    .disp-mes .disp-dica { font-size:.85rem; color:var(--muted); margin:-4px 0 10px; }
+    .disp-mes.nao .disp-dica b { color:var(--vermelho); }
     .disp-nenhum { margin-top:10px; width:100%; background:transparent; color:var(--muted); border:1px solid var(--border-2); box-shadow:none; }
     #fechar2 { margin-top:10px; background:var(--surface-2); color:var(--text); border:1px solid var(--border); box-shadow:none; }
   </style>
@@ -72,7 +78,8 @@
     const token = new URLSearchParams(location.search).get('t');
     const peloLider = new URLSearchParams(location.search).get('lider') === '1';   // o líder escolhendo pela pessoa
     const marcadas = new Set();
-    let nomesMesTxt = '';
+    let nomesMesTxt = '', modos = {}, naoPode = false, nomeP = '';
+    const modoDe = (mes) => modos[mes] || 'pode';
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const wd = (iso) => { const [a,m,d] = iso.split('-').map(Number); return DIAS[new Date(Date.UTC(a,m-1,d)).getUTCDay()]; };
 
@@ -82,7 +89,7 @@
       try { const r = await fetch('api/publico/disponibilidade/' + encodeURIComponent(token)); d = await r.json(); if (!r.ok) throw new Error(d.erro); }
       catch (e) { document.getElementById('sub').textContent = 'Link inválido ou expirado.'; return; }
 
-      const nomeP = d.membro.split(' ')[0].charAt(0).toUpperCase() + d.membro.split(' ')[0].slice(1).toLowerCase();
+      nomeP = d.membro.split(' ')[0].charAt(0).toUpperCase() + d.membro.split(' ')[0].slice(1).toLowerCase();
       document.getElementById('titulo').textContent = peloLider ? 'Datas de ' + nomeP : 'Olá, ' + nomeP + '!';
       if (peloLider) document.getElementById('nenhum').textContent = nomeP + ' não pode servir em nenhum dia';
       if (!d.meses.length) {
@@ -90,9 +97,19 @@
         return;
       }
       const nomesMes = d.meses.map((m) => MESES[+m.slice(5) - 1]).join(' e ');
+      modos = d.modos || {};
+      naoPode = d.meses.every((m) => modoDe(m) === 'nao_pode');   // a partir de fevereiro/2027: marca os dias que NÃO pode
+      if (naoPode) {
+        document.getElementById('salvar').textContent = 'Salvar';
+        document.getElementById('nenhum').textContent = peloLider ? nomeP + ' não pode servir em nenhum dia' : 'Não posso servir em nenhum dia';
+      }
       const jaEscolheu = d.meses.every((m) => d.respondidos.includes(m));
       const prazo = d.prazo ? d.prazo.slice(8, 10) + '/' + d.prazo.slice(5, 7) : '';
-      document.getElementById('sub').textContent = peloLider
+      document.getElementById('sub').textContent = naoPode
+        ? (peloLider ? `Marque os dias em que ${nomeP} NÃO pode servir em ${nomesMes}. Os outros dias ficam disponíveis. Você está marcando no lugar da pessoa.`
+          : jaEscolheu ? `Você já respondeu ${nomesMes}. Pode mudar e salvar de novo até a escala sair.`
+          : `Marque só os dias em que você NÃO pode servir em ${nomesMes}. Os outros dias ficam disponíveis.${prazo ? ` Prazo: ${prazo}.` : ''}`)
+        : peloLider
         ? `Marque os dias em que ${nomeP} pode servir em ${nomesMes}. Você está escolhendo no lugar da pessoa.`
         : jaEscolheu
         ? `Você já respondeu ${nomesMes}. Pode mudar as datas e salvar de novo até a escala sair.`
@@ -112,7 +129,13 @@
       dias.forEach((iso) => {
         const [a, m, dd] = iso.split('-');
         const chaveMes = a + '-' + m;
-        if (chaveMes !== mesAtual) { if (mesAtual) html += '</div>'; html += `<div class="disp-mes"><h2>${MESES[+m-1]} ${a}</h2>`; mesAtual = chaveMes; }
+        if (chaveMes !== mesAtual) {
+          if (mesAtual) html += '</div>';
+          const nao = modoDe(chaveMes) === 'nao_pode';
+          html += `<div class="disp-mes ${nao ? 'nao' : ''}" data-mes="${chaveMes}"><h2>${MESES[+m-1]} ${a}</h2>`
+            + `<p class="disp-dica">${nao ? 'Marque os dias que você <b>não pode</b>' : 'Marque os dias que você <b>pode</b>'}</p>`;
+          mesAtual = chaveMes;
+        }
         const cultos = porDia[iso];
         const horas = [...new Set(cultos.map((o) => o.hora || ''))];
         const dia = `<span class="disp-dia"><b>${+dd}</b><span>${wd(iso)}</span></span>`;
@@ -167,7 +190,11 @@
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.erro);
-        msg.className = 'ok-msg'; msg.textContent = d.total ? (peloLider ? 'Salvo! ' + d.total + (d.total === 1 ? ' dia marcado' : ' dias marcados') + '.' : 'Salvo! Você marcou ' + d.total + (d.total === 1 ? ' dia' : ' dias') + '.') : (peloLider ? 'Salvo! Marcado que a pessoa não pode servir nesse período.' : 'Salvo! Avisamos que você não pode servir nesse período.');
+        msg.className = 'ok-msg';
+        if (naoPode) msg.textContent = d.total
+          ? `Salvo! ${peloLider ? nomeP : 'Você'} não pode em ${d.total} ${d.total === 1 ? 'dia' : 'dias'}; nos outros fica disponível.`
+          : `Salvo! ${peloLider ? nomeP + ' fica' : 'Você fica'} disponível em todos os dias.`;
+        else msg.textContent = d.total ? (peloLider ? 'Salvo! ' + d.total + (d.total === 1 ? ' dia marcado' : ' dias marcados') + '.' : 'Salvo! Você marcou ' + d.total + (d.total === 1 ? ' dia' : ' dias') + '.') : (peloLider ? 'Salvo! Marcado que a pessoa não pode servir nesse período.' : 'Salvo! Avisamos que você não pode servir nesse período.');
         document.getElementById('fechar2').hidden = false;
       } catch (e) { msg.className = 'erro'; msg.textContent = 'Erro ao salvar. Tente de novo.'; }
     }
@@ -175,9 +202,13 @@
     // não pode nenhum dia: limpa tudo e salva (conta como respondido; o líder vê que a pessoa não vai servir)
     document.getElementById('nenhum').addEventListener('click', () => {
       if (!confirm(peloLider ? `Confirmar que a pessoa não pode servir em nenhum dia de ${nomesMesTxt}?` : `Confirmar que você não pode servir em nenhum dia de ${nomesMesTxt}?`)) return;
-      marcadas.clear();
-      document.querySelectorAll('.disp-item, .disp-per').forEach((el) => { el.classList.remove('on'); el.querySelector('input').checked = false; });
-      document.querySelectorAll('.disp-multi').forEach((el) => el.classList.remove('on'));
+      if (!naoPode) marcadas.clear();
+      document.querySelectorAll('.disp-item, .disp-per').forEach((el) => {
+        const nao = !!el.closest('.disp-mes.nao');
+        el.classList.toggle('on', nao); el.querySelector('input').checked = nao;
+        if (nao) marcadas.add(el.dataset.chave); else marcadas.delete(el.dataset.chave);
+      });
+      document.querySelectorAll('.disp-multi').forEach((el) => el.classList.toggle('on', !!el.closest('.disp-mes.nao')));
       salvar();
     });
 

@@ -55,6 +55,7 @@ const dispLimiter = rateLimit({
 });
 
 const { ocorrencias, anexarNecessidades, intervaloMes } = require('../ocorrencias');
+const { modoDoMes, tabelaDoModo } = require('../ocupacao');
 
 // Meses que o pastor liberou e ainda estão recebendo disponibilidade
 async function mesesAbertos(igreja_id) {
@@ -83,14 +84,18 @@ router.get('/disponibilidade/:token', dispLimiter, async (req, res) => {
     occs.filter((o) => o.nec.some((n) => meusMin.has(n.ministerio_id)) && !bloqueado(o.data))
       .forEach((o) => out.push({ data: o.data, titulo: o.titulo, hora: o.hora, tipo: o.tipo }));
   }
-  const marc = meses.length ? (await db.query(
-    `SELECT to_char(data,'YYYY-MM-DD') AS data, hora FROM disponibilidades WHERE membro_id=$1 AND to_char(data,'YYYY-MM') = ANY($2)`, [me.id, meses]
-  )).rows.map((r) => r.hora ? r.data + ' ' + r.hora : r.data) : [];   // 'AAAA-MM-DD' = dia todo; 'AAAA-MM-DD HH:MM' = um culto
+  // cada mês tem o seu modo: 'pode' (marca os dias que pode) ou 'nao_pode' (marca os dias que NÃO pode)
+  const modos = {}, marc = [];
+  for (const mes of meses) {
+    modos[mes] = await modoDoMes(me.igreja_id, mes);
+    (await db.query(`SELECT to_char(data,'YYYY-MM-DD') AS data, hora FROM ${tabelaDoModo(modos[mes])} WHERE membro_id=$1 AND to_char(data,'YYYY-MM')=$2`, [me.id, mes]))
+      .rows.forEach((r) => marc.push(r.hora ? r.data + ' ' + r.hora : r.data));   // 'AAAA-MM-DD' = dia todo; 'AAAA-MM-DD HH:MM' = um culto
+  }
   const resp = meses.length ? (await db.query(
     'SELECT mes FROM disponibilidade_respostas WHERE membro_id=$1 AND mes = ANY($2)', [me.id, meses]
   )).rows.map((r) => r.mes.trim()) : [];
   const { prazoDoMes } = require('./escalas');
-  res.json({ membro: me.nome, igreja: igr.rows[0] ? igr.rows[0].nome : '', meses, respondidos: resp, ocorrencias: out, marcadas: marc,
+  res.json({ membro: me.nome, igreja: igr.rows[0] ? igr.rows[0].nome : '', meses, respondidos: resp, ocorrencias: out, marcadas: marc, modos,
     prazo: meses.length ? prazoDoMes(meses[0]) : null });
 });
 
@@ -106,16 +111,19 @@ router.post('/disponibilidade/:token', dispLimiter, async (req, res) => {
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
+    const tab = {};
     for (const mes of meses) {
       const [ini, fim] = intervaloMes(mes);
+      tab[mes] = tabelaDoModo(await modoDoMes(me.igreja_id, mes));
       await client.query('DELETE FROM disponibilidades WHERE membro_id=$1 AND data BETWEEN $2 AND $3', [me.id, ini, fim]);
+      await client.query('DELETE FROM indisponibilidades WHERE membro_id=$1 AND data BETWEEN $2 AND $3', [me.id, ini, fim]);
       await client.query(
         `INSERT INTO disponibilidade_respostas (igreja_id, membro_id, mes, pelo_lider) VALUES ($1,$2,$3,FALSE)
          ON CONFLICT (membro_id, mes) DO UPDATE SET pelo_lider=FALSE, respondido_em=NOW()`, [me.igreja_id, me.id, mes]
       );
     }
     for (const d of datas) {
-      await client.query('INSERT INTO disponibilidades (igreja_id, membro_id, data, hora) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+      await client.query(`INSERT INTO ${tab[d.slice(0, 7)]} (igreja_id, membro_id, data, hora) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
         [me.igreja_id, me.id, d.slice(0, 10), d.slice(11, 16)]);
     }
     await client.query('COMMIT');

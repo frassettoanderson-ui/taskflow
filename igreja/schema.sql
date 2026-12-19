@@ -424,3 +424,17 @@ CREATE TABLE IF NOT EXISTS visitantes (
 );
 CREATE INDEX IF NOT EXISTS idx_visitantes_ig ON visitantes(igreja_id, criado_em);
 UPDATE funcoes SET registra_visitantes = TRUE WHERE nome ILIKE 'organiza%' OR nome ILIKE 'acomoda%';
+
+-- ── A partir de fevereiro/2027 a pessoa marca os dias em que NÃO pode servir (o resto fica disponível) ──
+-- modo do mês: 'pode' (marca os dias que pode) | 'nao_pode' (marca os dias que não pode)
+ALTER TABLE escala_meses ADD COLUMN IF NOT EXISTS modo VARCHAR(10) DEFAULT 'nao_pode';
+UPDATE escala_meses SET modo='pode' WHERE mes <= '2027-01' AND modo='nao_pode';
+CREATE TABLE IF NOT EXISTS indisponibilidades (
+  igreja_id  INT NOT NULL REFERENCES igrejas(id),
+  membro_id  INT NOT NULL REFERENCES membros(id) ON DELETE CASCADE,
+  data       DATE NOT NULL,
+  hora       VARCHAR(5) NOT NULL DEFAULT '',     -- '' = o dia todo; 'HH:MM' = só aquele culto
+  criado_em  TIMESTAMP DEFAULT NOW(),
+  PRIMARY KEY (membro_id, data, hora)
+);
+CREATE INDEX IF NOT EXISTS idx_indisp_data ON indisponibilidades (igreja_id, data);

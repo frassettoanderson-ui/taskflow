@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
 const { ocorrencias, anexarNecessidades, intervaloMes, mesValido } = require('../ocorrencias');
+const { modoDoMes, disponiveisEm } = require('../ocupacao');
 const router = express.Router();
 
 const ig = (req) => req.session.usuario.igreja_id;
@@ -657,10 +658,7 @@ router.get('/eventos/:id/escala', async (req, res) => {
      ORDER BY mi.nome, f.nome`, [ig(req), evId, ev.rows[0].culto_fixo_id, sc]
   );
   // disponibilidade marcada pelos membros para a data deste evento (Fase 3)
-  const disp = await db.query(
-    `SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2 AND (hora='' OR hora=$3)`,
-    [ig(req), ev.rows[0].data, ev.rows[0].hora || '']
-  );
+  const disp = { rows: [...(await disponiveisEm(ig(req), ev.rows[0].data, ev.rows[0].hora || ''))].map((id) => ({ membro_id: id })) };
   // para o líder remanejar: quem pode entrar em cada função, quantos cultos já serve no mês (todos os ministérios)
   // e onde já está servindo neste mesmo dia
   const e0 = ev.rows[0];
@@ -973,9 +971,7 @@ router.post('/eventos/:id/gerar', async (req, res) => {
   mesmoDia.rows.forEach((r) => ocupadoDia.add(r.membro_id));
 
   // disponibilidade marcada para a data
-  const disp = new Set((await db.query(
-    `SELECT membro_id FROM disponibilidades WHERE igreja_id=$1 AND data=$2 AND (hora='' OR hora=$3)`, [igId, data, horaEv]
-  )).rows.map((r) => r.membro_id));
+  const disp = await disponiveisEm(igId, data, horaEv);
 
   const bloqEv = await bloqueiosNoPeriodo(igId, data, data);
   // carga histórica (quantas vezes cada membro já foi escalado) p/ distribuir uniforme
@@ -1017,8 +1013,10 @@ router.post('/eventos/:id/gerar', async (req, res) => {
     let cand = aptosPorFunc[n.funcao_id].filter((c) =>
       disp.has(c.id) && !ocupadoDia.has(c.id) && !bloqueadoEm(bloqEv, c.id, data)
       && (!n.casal || (c.conjuge_id && !bloqueadoEm(bloqEv, c.conjuge_id, data))));
-    // menos carregados primeiro; desempate aleatório leve
-    cand.sort((a, b) => (carga[a.id] || 0) - (carga[b.id] || 0) || (a.id % 7) - (b.id % 7));
+    // cônjuge já escalado neste culto (em outro ministério) primeiro; depois os menos carregados; desempate aleatório leve
+    const noCulto = new Set(jaEv.rows.map((s) => s.membro_id));
+    const jt = (c) => (!n.casal && c.conjuge_id && noCulto.has(c.conjuge_id) ? 0 : 1);
+    cand.sort((a, b) => jt(a) - jt(b) || (carga[a.id] || 0) - (carga[b.id] || 0) || (a.id % 7) - (b.id % 7));
 
     for (const c of cand) {
       if (faltam <= 0) break;
@@ -1034,6 +1032,7 @@ router.post('/eventos/:id/gerar', async (req, res) => {
       } else {
         const ok = await inserir(c.id, n.ministerio_id, n.funcao_id);
         if (!ok) continue;
+        jaEv.rows.push({ membro_id: c.id });
         ocupadoDia.add(c.id); carga[c.id] = (carga[c.id] || 0) + 1;
         add += 1; faltam -= 1;
       }
@@ -1074,14 +1073,27 @@ async function dadosDoMes(igId, mes, escopo) {
   const resp = {};
   (await db.query('SELECT membro_id, pelo_lider FROM disponibilidade_respostas WHERE igreja_id=$1 AND mes=$2', [igId, mes]))
     .rows.forEach((r) => (resp[r.membro_id] = r));
-  const dias = {};
+  const modo = (st && st.modo) || await modoDoMes(igId, mes);
+  const dias = {};      // dias em que a pessoa PODE (é o que o gerador usa)
+  const marcas = {};    // o que a pessoa marcou (pode ou não pode, conforme o modo) — para mostrar ao líder
   // cada item: 'AAAA-MM-DD' (o dia todo) ou 'AAAA-MM-DD HH:MM' (só aquele culto)
-  (await db.query(`SELECT membro_id, to_char(data,'YYYY-MM-DD') AS data, hora FROM disponibilidades WHERE igreja_id=$1 AND data BETWEEN $2 AND $3`, [igId, ini, fim]))
-    .rows.forEach((r) => (dias[r.membro_id] = dias[r.membro_id] || []).push(r.hora ? r.data + ' ' + r.hora : r.data));
+  const tabela = modo === 'nao_pode' ? 'indisponibilidades' : 'disponibilidades';
+  (await db.query(`SELECT membro_id, to_char(data,'YYYY-MM-DD') AS data, hora FROM ${tabela} WHERE igreja_id=$1 AND data BETWEEN $2 AND $3`, [igId, ini, fim]))
+    .rows.forEach((r) => (marcas[r.membro_id] = marcas[r.membro_id] || []).push(r.hora ? r.data + ' ' + r.hora : r.data));
+  if (modo === 'pode') Object.assign(dias, marcas);
+  else {
+    // não pode: respondeu → todos os cultos do mês menos os que marcou (o líder marcou "não vai servir" → nenhum)
+    const chave = (o) => (o.hora ? o.data + ' ' + o.hora : o.data);
+    pessoas.filter((p) => resp[p.id]).forEach((p) => {
+      if (resp[p.id].pelo_lider) { dias[p.id] = []; return; }
+      const nao = new Set(marcas[p.id] || []);
+      dias[p.id] = occs.filter((o) => !nao.has(o.data) && !(o.hora && nao.has(o.data + ' ' + o.hora))).map(chave);
+    });
+  }
   const bloq = await bloqueiosNoPeriodo(igId, ini, fim);
   // bloqueado o mês inteiro: não precisa escolher datas (não trava a geração)
   const bloqMes = (mid) => !!bloq[mid] && bloq[mid][0] <= ini && bloq[mid][1] >= fim;
-  return { st, occs, pessoas, resp, dias, ini, fim, bloq, bloqMes };
+  return { st, occs, pessoas, resp, dias, marcas, modo, ini, fim, bloq, bloqMes };
 }
 
 router.get('/meses/:mes', async (req, res) => {
@@ -1089,7 +1101,7 @@ router.get('/meses/:mes', async (req, res) => {
   const igId = ig(req), mes = req.params.mes;
   if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido' });
   await gerarAutoSeCompleto(igId, mes);   // rede de segurança: se já está tudo respondido, gera agora
-  const { st, occs, pessoas, resp, dias, bloqMes } = await dadosDoMes(igId, mes, req.escopo);
+  const { st, occs, pessoas, resp, marcas, modo, bloqMes } = await dadosDoMes(igId, mes, req.escopo);
   const motivos = {};
   if (pessoas.length) (await db.query(
     `SELECT id, to_char(bloq_de,'YYYY-MM-DD') AS de, to_char(bloq_ate,'YYYY-MM-DD') AS ate, bloq_motivo AS motivo, bloq_por AS por
@@ -1125,7 +1137,7 @@ router.get('/meses/:mes', async (req, res) => {
       ministerios: Object.values(porMin).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')) };
   }
   res.json({
-    mes, status, geral, gerado_em_geral: st ? st.gerado_em : null, status_geral: st ? st.status : 'fechado', prazo: prazoDoMes(mes),
+    mes, status, geral, gerado_em_geral: st ? st.gerado_em : null, status_geral: st ? st.status : 'fechado', prazo: prazoDoMes(mes), modo,
     liberado_por: st ? st.liberado_por : '', liberado_em: st ? st.liberado_em : null, gerado_em: st ? st.gerado_em : null,
     pode_liberar: podeLiberar(req.session.usuario),
     lider: !!req.escopo,
@@ -1138,7 +1150,7 @@ router.get('/meses/:mes', async (req, res) => {
     pessoas: pessoas.map((p) => ({
       id: p.id, nome: p.nome, telefone: p.telefone, ministerios: p.ministerios, cadastro_pendente: p.cadastro_pendente,
       respondeu: !!resp[p.id], pelo_lider: !!(resp[p.id] && resp[p.id].pelo_lider),
-      dias: new Set((dias[p.id] || []).map((d) => d.slice(0, 10))).size, datas: (dias[p.id] || []).sort(), escalas: qtdNoMes[p.id] || 0,
+      dias: new Set((marcas[p.id] || []).map((d) => d.slice(0, 10))).size, datas: (marcas[p.id] || []).sort(), escalas: qtdNoMes[p.id] || 0,
       bloqueio: motivos[p.id] || null, bloqueado_mes: bloqMes(p.id),
     })),
   });
@@ -1196,6 +1208,7 @@ router.post('/meses/:mes/sem-dias/:membro', async (req, res) => {
   if (!(await podeMembro(req, req.params.membro))) return negar(res);
   const [ini, fim] = intervaloMes(mes);
   await db.query('DELETE FROM disponibilidades WHERE membro_id=$1 AND data BETWEEN $2 AND $3', [req.params.membro, ini, fim]);
+  await db.query('DELETE FROM indisponibilidades WHERE membro_id=$1 AND data BETWEEN $2 AND $3', [req.params.membro, ini, fim]);
   await db.query(
     `INSERT INTO disponibilidade_respostas (igreja_id, membro_id, mes, pelo_lider) VALUES ($1,$2,$3,TRUE)
      ON CONFLICT (membro_id, mes) DO UPDATE SET pelo_lider=TRUE, respondido_em=NOW()`, [igId, req.params.membro, mes]
@@ -1293,12 +1306,12 @@ async function gerarMes(igId, mes, sc) {
       `SELECT s.evento_id, s.funcao_id, s.membro_id, s.ministerio_id, to_char(e.data,'YYYY-MM-DD') AS data
          FROM escalas s JOIN eventos e ON e.id=s.evento_id WHERE e.igreja_id=$1 AND e.data BETWEEN $2 AND $3`, [igId, ini, fim]
     )).rows;
-    const ocupado = new Set(), noMes = {}, noMin = {}, preenchido = {};
-    const marca = (mid, data, minId) => {
-      ocupado.add(mid + '|' + data); noMes[mid] = (noMes[mid] || 0) + 1;
+    const ocupado = new Set(), noMes = {}, noMin = {}, preenchido = {}, noEvento = new Set();
+    const marca = (mid, data, minId, evId) => {
+      ocupado.add(mid + '|' + data); noMes[mid] = (noMes[mid] || 0) + 1; if (evId) noEvento.add(mid + '|' + evId);
       noMin[mid + '|' + minId] = (noMin[mid + '|' + minId] || 0) + 1;
     };
-    ja.forEach((r) => { marca(r.membro_id, r.data, r.ministerio_id); preenchido[r.evento_id + '|' + r.funcao_id] = (preenchido[r.evento_id + '|' + r.funcao_id] || 0) + 1; });
+    ja.forEach((r) => { marca(r.membro_id, r.data, r.ministerio_id, r.evento_id); preenchido[r.evento_id + '|' + r.funcao_id] = (preenchido[r.evento_id + '|' + r.funcao_id] || 0) + 1; });
     // dias ainda livres de cada pessoa (quem tem menos dias livres tem prioridade no empate)
     const livres = (mid) => new Set([...(disp[mid] || [])].map((d) => d.slice(0, 10)).filter((d) => !ocupado.has(mid + '|' + d))).size;
 
@@ -1331,12 +1344,17 @@ async function gerarMes(igId, mes, sc) {
       if (!outros.length) return 0;
       return Math.max(0, (noMin[pid + '|' + minId] || 0) - Math.min(...outros.map((m) => noMin[pid + '|' + m] || 0)));
     };
+    // casados em ministérios diferentes: o ideal é servirem no mesmo culto
+    // (um pode servir mais vezes que o outro; os cultos de quem serve menos caem junto com os do cônjuge)
+    const junto = (p, v) => !v.n.casal && !!p.conjuge_id && noEvento.has(p.conjuge_id + '|' + v.o.id);
     const nota = (p, v) => {
       const c = v.n.casal ? p.conjuge_id : null;
       const dv = desvio(p.id, v.n.ministerio_id);
+      const jt = junto(p, v) ? 1 : 0;
       return [
-        (noMes[p.id] || 0) + (c ? noMes[c] || 0 : 0) + dv,     // 1º: quem serviu menos no mês (+ peso de repetir o mesmo ministério)
-        dv,                                                    // 2º: divide entre os ministérios da pessoa
+        (noMes[p.id] || 0) + (c ? noMes[c] || 0 : 0) + dv - jt, // 1º: quem serviu menos no mês (+ peso de repetir o mesmo ministério; cônjuge no culto conta a favor)
+        1 - jt,                                                // 2º: cônjuge já está neste culto
+        dv,                                                    // 3º: divide entre os ministérios da pessoa
         noMin[p.id + '|' + v.n.ministerio_id] || 0,            // 3º: menos vezes neste ministério
         livres(p.id),                                          // 4º: quem tem menos dias livres
         hist[p.id] || 0,                                       // 5º: histórico geral
@@ -1366,8 +1384,8 @@ async function gerarMes(igId, mes, sc) {
       }
       let esc = melhorC[0], escN = nota(esc, v);
       for (const p of melhorC.slice(1)) { const n = nota(p, v); if (menor(n, escN)) { esc = p; escN = n; } }
-      await inserir(esc.id, v); marca(esc.id, v.o.data, v.n.ministerio_id); escalados++;
-      if (v.n.casal) { await inserir(esc.conjuge_id, v); marca(esc.conjuge_id, v.o.data, v.n.ministerio_id); escalados++; }
+      await inserir(esc.id, v); marca(esc.id, v.o.data, v.n.ministerio_id, v.o.id); escalados++;
+      if (v.n.casal) { await inserir(esc.conjuge_id, v); marca(esc.conjuge_id, v.o.data, v.n.ministerio_id, v.o.id); escalados++; }
     }
     // o mês só vira "escalado" quando o pastor gera o todo (o líder gera só a parte dele)
     if (!sc) await client.query(`UPDATE escala_meses SET status='escalado', gerado_em=NOW() WHERE igreja_id=$1 AND mes=$2`, [igId, mes]);

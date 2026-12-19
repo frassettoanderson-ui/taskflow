@@ -142,14 +142,16 @@
     const avisos = d.meses.filter((m) => !m.respondeu).map((m) => `
       <a class="btn-datas" href="${linkDias}">
         <span class="btn-datas-ic">${ic('calendario')}</span>
-        <span><b>Selecionar datas disponíveis</b><small>Escala de ${esc(nomeMes(m.mes))}: escolha até 25/${String(((+m.mes.slice(5)) + 10) % 12 + 1).padStart(2, '0')}. Depois disso você fica disponível em todos os dias.</small></span>
+        <span><b>${m.modo === 'nao_pode' ? 'Marcar os dias que não posso servir' : 'Selecionar datas disponíveis'}</b><small>Escala de ${esc(nomeMes(m.mes))}: ${m.modo === 'nao_pode' ? 'marque' : 'escolha'} até 25/${String(((+m.mes.slice(5)) + 10) % 12 + 1).padStart(2, '0')}. ${m.modo === 'nao_pode' ? 'Os dias que você não marcar ficam disponíveis.' : 'Depois disso você fica disponível em todos os dias.'}</small></span>
         <span class="mm-seta">${ic('chevron')}</span>
       </a>`).join('')
     // já escolheu: o cartão mostra o que ficou e abre a mesma tela para mudar (enquanto a escala não sai)
       + d.meses.filter((m) => m.escolheu).map((m) => `
       <a class="mi-aviso troca mi-datas-ok" href="${linkDias}">
         <span class="mi-aviso-ic">${ic('calendario')}</span>
-        <span><b>${m.dias ? `Suas datas de ${esc(nomeMes(m.mes).split(' ')[0])}: ${m.dias} ${m.dias === 1 ? 'dia' : 'dias'}` : `Você avisou que não pode servir em ${esc(nomeMes(m.mes).split(' ')[0])}`}</b><br>Toque para mudar as datas.</span>
+        <span><b>${m.modo === 'nao_pode'
+          ? (m.dias ? `${esc(nomeMes(m.mes).split(' ')[0])}: você não pode em ${m.dias} ${m.dias === 1 ? 'dia' : 'dias'}` : `${esc(nomeMes(m.mes).split(' ')[0])}: você pode em todos os dias`)
+          : m.dias ? `Suas datas de ${esc(nomeMes(m.mes).split(' ')[0])}: ${m.dias} ${m.dias === 1 ? 'dia' : 'dias'}` : `Você avisou que não pode servir em ${esc(nomeMes(m.mes).split(' ')[0])}`}</b><br>Toque para mudar as datas.</span>
         <span class="mm-seta">${ic('chevron')}</span>
       </a>`).join('');
 
