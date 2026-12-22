@@ -399,7 +399,7 @@
   input[type=range]::-moz-range-thumb{width:20px;height:30px;border-radius:3px;border:1px solid #000;background:linear-gradient(90deg,#a68f5c,#e9dcb7 45%,#8c7646)}
 
   /* ---------- campos ---------- */
-  select,input[type=text],input[type=number],input[type=time],input[type=url],input[type=password]{background:#0c0c0d;border:1px solid #000;border-radius:var(--r1);padding:10px;min-height:44px;width:100%;
+  select,input[type=text],input[type=number],input[type=time],input[type=date],input[type=url],input[type=password]{background:#0c0c0d;border:1px solid #000;border-radius:var(--r1);padding:10px;min-height:44px;width:100%;
     box-shadow:inset 0 2px 6px rgba(0,0,0,.85), 0 1px 0 rgba(255,255,255,.05);color:var(--tinta)}
   select:focus,input:focus{outline:1px solid var(--ambar);outline-offset:0}
   label.chk{display:inline-flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;white-space:nowrap}
@@ -429,6 +429,12 @@
   .reg{font-size:13px;display:grid;grid-template-columns:130px 90px 1fr;gap:10px;padding:8px 10px;border-bottom:1px solid #2a2b2e}
   .reg>span:first-child{font-family:var(--f-lcd);color:var(--ambar)}
   .reg .f{color:#ff8a7a} .reg .s{color:var(--ok)}
+  .hfiltro{display:grid;grid-template-columns:200px 240px 1fr;gap:10px;margin:0 0 12px}
+  .hist{font-size:13px;display:grid;grid-template-columns:80px 110px 1fr 170px;gap:10px;padding:8px 10px;border-bottom:1px solid #2a2b2e;align-items:start}
+  .hist>span:first-child{font-family:var(--f-lcd);color:var(--ambar)}
+  .hist .k{color:var(--tinta-2)} .hist .q{color:var(--tinta-2);text-align:right}
+  .hist.alteracao .k{color:var(--ambar)} .hist.falha .k,.hist.falha span:nth-child(3){color:#ff8a7a}
+  #lsHist{max-height:70vh;overflow:auto}
 
   /* ---------- modal ---------- */
   .modal{position:fixed;inset:0;background:rgba(4,4,5,.8);backdrop-filter:blur(3px);display:none;align-items:flex-start;justify-content:center;z-index:8;padding:24px 12px;overflow:auto}
@@ -639,6 +645,7 @@
     .item{grid-template-columns:1fr;text-align:center} .item .bts{justify-content:center}
     .passo{grid-template-columns:1fr} .passo .num{text-align:left} .passo .ctrl{justify-content:flex-end}
     .reg{grid-template-columns:1fr;gap:2px}
+    .hfiltro,.hist{grid-template-columns:1fr;gap:2px} .hist .q{text-align:left}
   }
 
   @media (max-width:560px){
@@ -1108,6 +1115,23 @@
     <div class="sub">Tudo o que rodou, com falhas em vermelho</div>
     <div id="lsRegistro"></div>
   </section>
+  <section>
+    <h2>Histórico completo</h2>
+    <div class="sub">Tudo o que entrou no telão (com o motivo) e tudo o que foi mudado no painel, com o antes e o depois. Guarda 120 dias.</div>
+    <div class="hfiltro">
+      <label class="campo">Dia<input type="date" id="hDia"></label>
+      <label class="campo">Mostrar<select id="hTipo">
+        <option value="">Tudo</option>
+        <option value="telão">O que passou no telão</option>
+        <option value="alteração">Alterações no painel</option>
+        <option value="comando">Comandos</option>
+        <option value="registro">Cenas, eventos e música</option>
+        <option value="falha">Falhas</option>
+      </select></label>
+      <label class="campo">Procurar<input type="text" id="hBusca" placeholder="nome do vídeo, usuário..."></label>
+    </div>
+    <div id="lsHist"></div>
+  </section>
 </div>
 
 </div>
@@ -1227,7 +1251,7 @@ $("abas").addEventListener("click", e => {
   const b = e.target.closest("button[data-aba]"); if (!b) return;
   document.querySelectorAll("#abas button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".aba").forEach(a => a.classList.toggle("on", a.id === "aba-" + b.dataset.aba));
-  if (b.dataset.aba === "registro") carregarRegistro();
+  if (b.dataset.aba === "registro") { carregarRegistro(); carregarHistorico(); }
   if (b.dataset.aba === "luz") carregarLuz();
   if (b.dataset.aba === "sorteio") abrirSorteio();
   if (b.dataset.aba === "telao" || b.dataset.aba === "musica") carregarMidia().then(renderDados);
@@ -1752,6 +1776,28 @@ async function carregarRegistro(){
       el("span", {}, `${x.tipo}: ${x.nome}` + (x.obs ? ` · ${x.obs}` : "") + (x.falhas.length ? " · " + x.falhas.join("; ") : "")))) : [el("div", {class: "vazio"}, "Nada registrado ainda")]));
   } catch(e){ aviso(e.message, true); }
 }
+
+const ROT_HIST = {"telão": "no telão", "alteração": "alteração", "comando": "comando", "registro": "registro", "falha": "falha", "sistema": "sistema"};
+let HIST = [];
+function hojeTxt(){ const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+async function carregarHistorico(){
+  if (!$("hDia").value) $("hDia").value = hojeTxt();
+  $("hDia").max = hojeTxt();
+  try {
+    HIST = await api("/api/historico?dia=" + $("hDia").value + "&tipo=" + encodeURIComponent($("hTipo").value));
+    renderHistorico();
+  } catch(e){ aviso(e.message, true); }
+}
+function renderHistorico(){
+  const b = $("hBusca").value.trim().toLowerCase();
+  const lst = b ? HIST.filter(x => (x.texto + " " + x.quem).toLowerCase().includes(b)) : HIST;
+  $("lsHist").replaceChildren(...(lst.length ? lst.map(x => el("div", {class: "hist " + (x.tipo === "alteração" ? "alteracao" : x.tipo)},
+    el("span", {}, x.t.slice(11)), el("span", {class: "k"}, ROT_HIST[x.tipo] || x.tipo), el("span", {}, x.texto), el("span", {class: "q"}, x.quem)))
+    : [el("div", {class: "vazio"}, "Nada neste dia")]));
+}
+$("hDia").onchange = carregarHistorico;
+$("hTipo").onchange = carregarHistorico;
+$("hBusca").oninput = renderHistorico;
 
 // ---------------------------------------------------------- carga e atualização
 

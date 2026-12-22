@@ -87,3 +87,10 @@ O **evento das 21h (seg-sex)** continua no REAPER até a migração. Por isso: a
 - `telao.html` mede a imagem que de fato está no LED (img #yti num canvas) e, preta 10 s, chama `POST /telao/yt-preto` → sai.
 - Toda saída vai para o Registro com o motivo e segue a programação. Config `youtube_telao.vigia=false` desliga; limites `vigia_travado_s`, `vigia_preto_s`, `vigia_claro_min`.
 - CBUM com "Termina em 10:00" e cópia `youtube:lzNrQ9s3D-s~2` removida (21/12). Backups `bak\*-antes-blindagem-youtube-20261221`, `bak\dados.json-antes-cbum-10min-20261221`.
+
+## 22/12/2026: rodízio avança depois da inserção + Histórico completo
+- Evandro: entre os personais ("X vezes por dia") passava sempre o mesmo vídeo do rodízio (voltava do zero). `laco_insercoes` agora avança `RODIZIO` ao interromper o rodízio: depois da inserção vem o PRÓXIMO.
+- "telao int03" (renomeado "ANUNCIO TELAO" no painel; vídeo antigo de 5:44 com todas as propagandas antigas) saiu do rodízio (Só quando mandar), a pedido.
+- Histórico (pedido do usuário): `historico/AAAA-MM-DD.jsonl` (120 dias). `historico(tipo, texto, quem)`; tipos telão / alteração / comando / registro / falha / sistema. `laco_historico_telao` anota cada troca do telão (inclusive cada volta do rodízio) com o motivo (`novo["origem"]` no `telao_mostrar`, vindo de `CTX.origem` thread-local: painel = `_origem()`, cena, evento, "X vezes por dia (Nª)"). PUT `/api/dados/<col>` grava o antes → depois (`historico_alteracao`; vídeos em texto: tipo, moldura/tela cheia, vezes, trecho, nome); avisa "(N itens mudaram de uma vez)" (sinal de aba velha do painel regravando a lista). Envio/apagar/YouTube e comandos POST também. `GET /api/historico?dia=&tipo=`. Painel: aba Registro › "Histórico completo" (dia, filtro, busca). painel.html também na VPS antiga (/var/www/oxshow-web).
+- Pendente (não autorizado ainda): painel grava a lista INTEIRA de vídeos de quando a página abriu (`salvarVideo`), então uma aba velha desfaz mudanças de outra pessoa.
+- Backups `bak\*-antes-historico-20261222`, `bak\dados.json-antes-int03-manual-20261222`; VPS `painel.html.antes-historico-20261222`.

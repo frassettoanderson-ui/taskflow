@@ -230,7 +230,7 @@ def telao_mostrar(passo):
             raise FileNotFoundError(f"Vídeo do YouTube não está mais na lista: {passo['arquivo']}")
         passo = passo_video(passo["arquivo"], **{k: passo[k] for k in ("tela_cheia", "repetir") if k in passo})
         modo = "youtube"
-    novo = {"modo": modo, "id": proximo_id()}
+    novo = {"modo": modo, "id": proximo_id(), "origem": origem_atual()}
     if modo == "video":
         novo.update(arquivo=passo["arquivo"], repetir=bool(passo.get("repetir")), mudo=bool(passo.get("mudo")),
                     tela_cheia=bool(passo.get("tela_cheia")))
@@ -778,11 +778,16 @@ CENA_ATUAL = {"id": None}
 def rodar_cena(iid, profundidade=0, origem=""):
     cena = achar("cenas", iid)
     falhas = []
-    for p in cena.get("passos", []):
-        try:
-            executar_passo(p, profundidade)
-        except Exception as e:
-            falhas.append(str(e))
+    antes = getattr(CTX, "origem", None)
+    CTX.origem = f"cena {cena['nome']}" + (f" ({origem})" if origem else "") if profundidade == 0 else antes
+    try:
+        for p in cena.get("passos", []):
+            try:
+                executar_passo(p, profundidade)
+            except Exception as e:
+                falhas.append(str(e))
+    finally:
+        CTX.origem = antes
     registrar("cena", cena["nome"], falhas, origem)
     if profundidade == 0 and not falhas:
         CENA_ATUAL["id"] = iid
@@ -801,6 +806,8 @@ class Execucao(threading.Thread):
 
     def run(self):
         log.info("evento '%s' começou (%s)", self.evento["nome"], self.origem)
+        CTX.origem = f"evento {self.evento['nome']} ({self.origem})"
+        historico("registro", f"evento: {self.evento['nome']} começou", self.origem)
         for p in sorted(self.evento.get("passos", []), key=lambda p: float(p.get("em", 0))):
             espera = self.inicio + float(p.get("em", 0)) - time.time()
             if espera > 0 and self.parar.wait(espera):
@@ -851,6 +858,196 @@ REGISTRO = ler_json(REGISTRO_PATH, []) or []
 REG_LOCK = threading.Lock()
 
 
+# ================================================================ histórico (22/12/2026)
+# Pedido do dono: um registro de TUDO o que é feito no telão/painel. Um arquivo por dia em historico/AAAA-MM-DD.jsonl
+# (guarda 120 dias): cada vídeo/tela que entra no telão (com o motivo: rodízio, X vezes por dia, painel, evento...),
+# cada alteração salva no painel com o antes e o depois, envios/exclusões de vídeo, comandos e tudo do Registro.
+# "quem" = quem pediu (OX Cloud: usuário / manual no PC / automático).
+HIST_DIR = os.path.join(BASE, "historico")
+HIST_LOCK = threading.Lock()
+CTX = threading.local()  # CTX.origem: quem/o que pediu a ação em andamento nesta thread
+
+
+def origem_atual(padrao="automático"):
+    return getattr(CTX, "origem", None) or padrao
+
+
+def historico(tipo, texto, quem=None, detalhe=None):
+    item = {"t": agora().strftime("%Y-%m-%d %H:%M:%S"), "tipo": tipo, "texto": texto, "quem": quem or origem_atual()}
+    if detalhe:
+        item["detalhe"] = detalhe
+    try:
+        with HIST_LOCK:
+            os.makedirs(HIST_DIR, exist_ok=True)
+            with open(os.path.join(HIST_DIR, item["t"][:10] + ".jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    except OSError as e:
+        log.info("histórico: não gravou (%s)", e)
+
+
+def historico_dia(dia, tipo=""):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia or ""):
+        raise ValueError("Dia inválido")
+    caminho = os.path.join(HIST_DIR, dia + ".jsonl")
+    if not os.path.isfile(caminho):
+        return []
+    itens = []
+    with open(caminho, encoding="utf-8") as f:
+        for linha in f:
+            try:
+                x = json.loads(linha)
+            except ValueError:
+                continue
+            if not tipo or x.get("tipo") == tipo:
+                itens.append(x)
+    return itens[::-1][:5000]
+
+
+def historico_limpar():
+    try:
+        limite = (agora() - datetime.timedelta(days=120)).strftime("%Y-%m-%d")
+        for nome in os.listdir(HIST_DIR):
+            if nome.endswith(".jsonl") and nome[:10] < limite:
+                os.remove(os.path.join(HIST_DIR, nome))
+    except OSError:
+        pass
+
+
+ROT_TIPO = {"loop": "Em loop (rodízio)", "vezes": "X vezes por dia", "manual": "Só quando mandar"}
+
+
+def _seg_txt(v):
+    v = int(v or 0)
+    return f"{v // 60}:{v % 60:02d}"
+
+
+def _video_cfg_txt(c):
+    c = c or {}
+    partes = [ROT_TIPO.get(c.get("tipo"), c.get("tipo") or "Só quando mandar")]
+    if c.get("tipo") == "vezes":
+        partes.append(f"{c.get('vezes')} vezes")
+    partes.append("tela cheia" if c.get("cheia") else "na moldura")
+    if c.get("inicio") or c.get("fim"):
+        partes.append(f"trecho {_seg_txt(c.get('inicio'))} a {_seg_txt(c.get('fim')) if c.get('fim') else 'o fim'}")
+    return ", ".join(partes)
+
+
+def historico_alteracao(colecao, antes, depois):
+    """Texto do que mudou ao salvar uma coleção pelo painel (antes x depois)."""
+    linhas = []
+    if colecao == "videos":
+        antes, depois = antes or {}, depois or {}
+        for k in list(antes) + [k for k in depois if k not in antes]:
+            a, d = antes.get(k), depois.get(k)
+            if a == d:
+                continue
+            nome = (d or a or {}).get("titulo") or (("YouTube " + yt_vid(k)) if e_youtube(k) else os.path.splitext(k)[0])
+            if a is None:
+                linhas.append(f"{nome}: entrou na lista ({_video_cfg_txt(d)})")
+            elif d is None:
+                linhas.append(f"{nome}: saiu da lista")
+            else:
+                mud = []
+                if (a.get("tipo") or "manual") != (d.get("tipo") or "manual"):
+                    mud.append(f"{ROT_TIPO.get(a.get('tipo'), a.get('tipo'))} → {ROT_TIPO.get(d.get('tipo'), d.get('tipo'))}")
+                if bool(a.get("cheia")) != bool(d.get("cheia")):
+                    mud.append(("na moldura → tela cheia") if d.get("cheia") else "tela cheia → na moldura")
+                if d.get("tipo") == "vezes" and a.get("vezes") != d.get("vezes"):
+                    mud.append(f"vezes por dia {a.get('vezes')} → {d.get('vezes')}")
+                if (a.get("inicio") or 0) != (d.get("inicio") or 0):
+                    mud.append(f"começa em {_seg_txt(a.get('inicio'))} → {_seg_txt(d.get('inicio'))}")
+                if (a.get("fim") or 0) != (d.get("fim") or 0):
+                    mud.append(f"termina em {_seg_txt(a.get('fim')) if a.get('fim') else 'o fim'} → {_seg_txt(d.get('fim')) if d.get('fim') else 'o fim'}")
+                if a.get("titulo") != d.get("titulo"):
+                    mud.append(f"nome \"{a.get('titulo') or os.path.splitext(k)[0]}\" → \"{d.get('titulo')}\"")
+                if bool(a.get("som")) != bool(d.get("som")):
+                    mud.append("com som" if d.get("som") else "sem som")
+                linhas.append(f"{nome}: " + ("; ".join(mud) if mud else "opções alteradas"))
+    elif isinstance(antes, list) or isinstance(depois, list):
+        ia = {str(x.get("id")): x for x in (antes or []) if isinstance(x, dict)}
+        idp = {str(x.get("id")): x for x in (depois or []) if isinstance(x, dict)}
+        for k, x in idp.items():
+            if k not in ia:
+                linhas.append(f"{x.get('nome') or k}: criado")
+            elif ia[k] != x:
+                linhas.append(f"{x.get('nome') or k}: alterado" + (" (desativado)" if x.get("ativo") is False and ia[k].get("ativo") is not False
+                                                                    else " (ativado)" if x.get("ativo") is not False and ia[k].get("ativo") is False else ""))
+        for k, x in ia.items():
+            if k not in idp:
+                linhas.append(f"{x.get('nome') or k}: apagado")
+    else:
+        a, d = antes or {}, depois or {}
+        for k in sorted(set(a) | set(d)):
+            if a.get(k) != d.get(k):
+                linhas.append(f"{k}: {json.dumps(a.get(k), ensure_ascii=False)[:60]} → {json.dumps(d.get(k), ensure_ascii=False)[:60]}")
+    return linhas
+
+
+HIST_SEM_COMANDO = {"/api/sorteio/sync", "/api/videos/enviar", "/api/sorteio/luz", "/api/sorteio/ganhadores", "/api/vymber/comando",
+                    "/api/youtube/comando"}
+HIST_COMANDOS = {"/api/executar": "rodar cena/evento", "/api/passo": "comando direto (ex.: Passar agora)", "/api/parar": "parar evento",
+                 "/api/videos/youtube": "colocar vídeo do YouTube na lista", "/api/videos/duplicar": "duplicar vídeo do YouTube",
+                 "/api/videos/apagar": "apagar/tirar vídeo", "/api/telao/abrir": "abrir janela do telão",
+                 "/api/telao/fechar": "fechar janela do telão", "/api/vymber/abrir": "abrir Vymber", "/api/vymber/fechar": "fechar Vymber",
+                 "/api/youtube/tocar": "tocar YouTube no som", "/api/youtube/parar": "parar YouTube do som",
+                 "/api/youtube-telao/abrir": "abrir login do YouTube", "/api/youtube-telao/fechar": "fechar login do YouTube",
+                 "/api/sorteio/teste": "sorteio de teste", "/api/sorteio/ganhou": "sorteio: saiu o ganhador",
+                 "/api/sorteio/fim": "sorteio: fim"}
+ROT_COLECAO = {"videos": "Vídeos do telão", "cenas": "Cenas", "eventos": "Eventos", "agenda": "Agenda", "musica": "Música",
+               "telao_padrao": "Tela padrão", "telao_template": "Template do telão"}
+
+
+def _telao_txt(t):
+    """Nome do que está no telão + moldura/tela cheia + motivo, para o histórico."""
+    modo = t.get("modo")
+    if modo in ("video", "youtube") and t.get("arquivo"):
+        nome = nome_video(t["arquivo"])
+    elif modo == "youtube":
+        nome = t.get("titulo") or "YouTube " + str(t.get("video"))
+    elif modo == "imagem":
+        nome = "imagem " + os.path.splitext(str(t.get("arquivo")))[0]
+    elif modo == "site":
+        nome = "Sorteio" if "/sorteio" in str(t.get("url")) else "site " + str(t.get("url"))
+    elif modo == "preto":
+        nome = "tela preta"
+    else:
+        nome = str(modo)
+    if modo in ("video", "youtube", "imagem"):
+        nome += " (tela cheia)" if t.get("tela_cheia") else " (na moldura)"
+    if t.get("rodizio"):
+        motivo = "rodízio da tela padrão"
+    elif t.get("padrao"):
+        motivo = "tela padrão"
+    else:
+        motivo = t.get("origem") or "automático"
+    return nome, motivo
+
+
+def laco_historico_telao():
+    """Anota cada troca do que está no telão (inclusive cada volta do rodízio, que o Registro não guarda)."""
+    ultimo, aberto, dia = None, None, None
+    while True:
+        time.sleep(1)
+        try:
+            hoje = agora().date()
+            if dia != hoje:
+                dia = hoje
+                historico_limpar()
+            ab = ESTADO.clientes > 0
+            if ab != aberto:
+                if aberto is not None:
+                    historico("sistema", "janela do telão " + ("aberta" if ab else "fechada"), "automático")
+                aberto = ab
+            t = ESTADO.telao_efetivo()
+            chave = (t.get("id"), t.get("modo"), t.get("arquivo"))
+            if chave != ultimo:
+                ultimo = chave
+                nome, motivo = _telao_txt(t)
+                historico("telão", nome, motivo)
+        except Exception as e:
+            log.info("histórico do telão: %s", e)
+
+
 def registrar(tipo, nome, falhas, obs=""):
     item = {"quando": agora().strftime("%d/%m %H:%M:%S"), "tipo": tipo, "nome": nome,
             "ok": not falhas, "falhas": falhas, "obs": obs}
@@ -862,6 +1059,9 @@ def registrar(tipo, nome, falhas, obs=""):
         except OSError:
             pass
     (log.warning if falhas else log.info)("%s '%s' %s %s", tipo, nome, obs, falhas or "ok")
+    if tipo != "telão" or falhas:  # as entradas no telão o laco_historico_telao já anota
+        historico("falha" if falhas else "registro", f"{tipo}: {nome}" + (f" · {obs}" if obs else "") +
+                  (" · " + "; ".join(falhas) if falhas else ""))
 
 
 # ================================================================ agenda
@@ -3000,6 +3200,12 @@ def laco_insercoes():
             if pode and telao_livre():
                 INSERCOES["fila"].remove(pode[0])
                 _t, v, i = pode[0]
+                # 22/12/2026 (Evandro): o vídeo do rodízio interrompido voltava do zero depois de cada inserção (entre os
+                # personais passava sempre o mesmo). Agora a inserção conta como a vez dele: depois segue o PRÓXIMO.
+                if ESTADO.telao.get("modo") == "padrao" and (DADOS.get("telao_padrao") or {}).get("modo") == "rodizio":
+                    RODIZIO["i"] += 1
+                    RODIZIO["n"] += 1
+                CTX.origem = f"X vezes por dia ({i + 1}ª passagem)"
                 telao_mostrar(passo_video(v))
                 registrar("telão", nome_video(v), [], f"{i + 1}ª passagem do dia")
         except Exception:
@@ -3048,6 +3254,7 @@ def receber_parte(corpo):
         DADOS.setdefault("videos", {})[final] = {"tipo": "manual", "vezes": 4, "som": False}
         gravar_json(DADOS_PATH, DADOS)
     log.info("vídeo recebido: %s (%s bytes)", final, os.path.getsize(os.path.join(pasta, final)))
+    historico("alteração", f"Vídeo enviado: {os.path.splitext(final)[0]} (entra como Só quando mandar)")
     return {"ok": True, "arquivo": final}
 
 
@@ -3074,6 +3281,7 @@ def adicionar_youtube(link):
                                                  "titulo": titulo[:120] or "YouTube " + vid, "url": "https://youtu.be/" + vid}
         gravar_json(DADOS_PATH, DADOS)
     log.info("vídeo do YouTube na lista: %s (%s)", vid, titulo)
+    historico("alteração", f"Vídeo do YouTube na lista: {titulo or vid} (entra como Só quando mandar)")
     return {"ok": True, "arquivo": chave, "titulo": titulo}
 
 
@@ -3092,6 +3300,7 @@ def duplicar_youtube(arquivo):
         DADOS["videos"] = novo
         gravar_json(DADOS_PATH, DADOS)
     log.info("vídeo do YouTube duplicado: %s -> %s", arquivo, chave)
+    historico("alteração", f"Vídeo do YouTube duplicado: {nome_video(arquivo)}")
     return {"ok": True, "arquivo": chave}
 
 
@@ -3105,6 +3314,7 @@ def apagar_video(arquivo):
                 raise FileNotFoundError("Vídeo não encontrado")
             gravar_json(DADOS_PATH, DADOS)
         log.info("vídeo do YouTube fora da lista: %s", arquivo)
+        historico("alteração", f"Vídeo do YouTube tirado da lista: {arquivo}")
         return
     origem = caminho_midia("videos", arquivo)
     if not os.path.isfile(origem):
@@ -3116,6 +3326,7 @@ def apagar_video(arquivo):
     os.makedirs(lixeira, exist_ok=True)
     destino = os.path.join(lixeira, agora().strftime("%Y%m%d-%H%M%S ") + arquivo)
     os.replace(origem, destino)  # vai para a lixeira, não some de vez
+    historico("alteração", f"Vídeo apagado: {nome_video(arquivo)} (foi para a lixeira)")
     with DADOS_LOCK:
         (DADOS.get("videos") or {}).pop(arquivo, None)
         gravar_json(DADOS_PATH, DADOS)
@@ -3591,6 +3802,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, listar_midia())
         if rota == "/api/registro":
             return self._json(200, REGISTRO[:100])
+        if rota == "/api/historico":
+            q = parse_qs(url.query)
+            try:
+                return self._json(200, historico_dia((q.get("dia") or [agora().strftime("%Y-%m-%d")])[0], (q.get("tipo") or [""])[0]))
+            except ValueError as e:
+                return self._json(400, {"erro": str(e)})
         if rota == "/api/luz":
             pagina = int((parse_qs(url.query).get("pagina") or ["0"])[0])
             try:
@@ -3602,6 +3819,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- POST / PUT
     def do_POST(self):
         rota = urlparse(self.path).path
+        CTX.origem = "telão" if rota.startswith("/telao/") else self._origem() if rota.startswith("/api/") else None
         try:
             corpo = self._ler()
         except ValueError:
@@ -3634,6 +3852,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if not self._pin_ok():
             return self._json(401, {"erro": "PIN inválido"})
+        if rota not in HIST_SEM_COMANDO and not rota.endswith("/acao"):
+            historico("comando", HIST_COMANDOS.get(rota, rota))
         if rota == "/api/sorteio/sync":
             st, resp = sorteio_sync(corpo)
             with SORTEIO_LOCAL_LOCK:
@@ -3756,6 +3976,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         rota = urlparse(self.path).path
+        CTX.origem = self._origem()
         if not self._pin_ok():
             return self._json(401, {"erro": "PIN inválido"})
         colecao = rota[len("/api/dados/"):] if rota.startswith("/api/dados/") else ""
@@ -3767,8 +3988,16 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             return self._json(400, {"ok": False, "erro": str(e)})
         with DADOS_LOCK:
+            antes = json.loads(json.dumps(DADOS.get(colecao)))
             DADOS[colecao] = valor
             gravar_json(DADOS_PATH, DADOS)
+        try:
+            mud = historico_alteracao(colecao, antes, valor)
+            if mud:
+                aviso = f" ({len(mud)} itens mudaram de uma vez)" if colecao == "videos" and len(mud) > 2 else ""
+                historico("alteração", f"{ROT_COLECAO.get(colecao, colecao)}: " + " | ".join(mud) + aviso)
+        except Exception as e:
+            log.info("histórico da alteração: %s", e)
         if colecao == "musica":
             MUSICA.acao({"acao": "programacao"})
         if colecao in ("telao_padrao", "videos", "telao_template"):
@@ -3893,6 +4122,7 @@ def main():
     threading.Thread(target=laco_autovigia, daemon=True).start()
     threading.Thread(target=laco_agenda, daemon=True).start()
     threading.Thread(target=laco_insercoes, daemon=True).start()
+    threading.Thread(target=laco_historico_telao, daemon=True).start()
     threading.Thread(target=laco_vigia, daemon=True).start()
     threading.Thread(target=laco_lumikit, daemon=True).start()
     threading.Thread(target=laco_ceder_21h, daemon=True).start()
