@@ -80,3 +80,10 @@ O **evento das 21h (seg-sex)** continua no REAPER até a migração. Por isso: a
 - Música: cliente precisa licença ECAD; arquivos próprios (não Spotify).
 - Mesa Duonn AXIOS16E: protocolo WebSocket binário (falta HAR).
 - Fase 2: alerta WhatsApp (chip de avisos do OX Cloud); fase 3 opcional: DMX próprio sem Lumikit.
+
+## 21/12/2026: blindagem do YouTube no telão (telão preto)
+- Telão ficou preto ~18h43–19h42 com o vídeo "GYM MOTIVACION-CBUM" (8 h de duração) "tocando", sem erro no log. O vídeo tem imagem nesse trecho (conferido): causa exata não confirmada; suspeita = anúncio no meio (login Premium do telão), vídeo/cópia de imagem travados.
+- `_ytt_vigia` (a cada ~1 s no `laco_youtube_telao`): anúncio no meio → sai na hora (pede refazer login Premium); "continuar assistindo?" → clica; vídeo parado 15 s → sai; página sem imagem 10 s → sai; vídeo preto 10 s (brilho medido num canvas 32x18 na própria página) → sai; quadros sem chegar 8 s com vídeo andando → reconecta a cópia, 15 s depois sai.
+- `telao.html` mede a imagem que de fato está no LED (img #yti num canvas) e, preta 10 s, chama `POST /telao/yt-preto` → sai.
+- Toda saída vai para o Registro com o motivo e segue a programação. Config `youtube_telao.vigia=false` desliga; limites `vigia_travado_s`, `vigia_preto_s`, `vigia_claro_min`.
+- CBUM com "Termina em 10:00" e cópia `youtube:lzNrQ9s3D-s~2` removida (21/12). Backups `bak\*-antes-blindagem-youtube-20261221`, `bak\dados.json-antes-cbum-10min-20261221`.

@@ -522,9 +522,21 @@ function sincronizarTela(){
 // ---------------- vídeo do YouTube: o OX Show copia os quadros da janela do YouTube (aberta atrás do telão, em tela
 // cheia) e manda aqui como imagens em sequência (/telao/youtube.mjpg). Nada de captura de tela pelo navegador: sem
 // barra "compartilhando", sem moldura branca.
-let ytId = null, ytVigia = null;
+let ytId = null, ytVigia = null, ytLuz = null;
+// blindagem (21/12/2026): confere a imagem do YouTube que está de fato no telão; preta por 10 s seguidos = avisa o
+// OX Show, que tira o vídeo e passa para o próximo
+const ytCanvas = document.createElement("canvas"); ytCanvas.width = 32; ytCanvas.height = 18;
+function ytClaro(i){
+  try {
+    const g = ytCanvas.getContext("2d", {willReadFrequently: true});
+    g.drawImage(i, 0, 0, 32, 18);
+    const d = g.getImageData(0, 0, 32, 18).data; let s = 0;
+    for (let k = 0; k < d.length; k += 4) s += d[k] * .3 + d[k + 1] * .59 + d[k + 2] * .11;
+    return s / (d.length / 4);
+  } catch (e) { return -1; }
+}
 function ytParar(){
-  ytId = null; clearInterval(ytVigia);
+  ytId = null; clearInterval(ytVigia); clearInterval(ytLuz);
   const i = $("yti"); i.onload = i.onerror = null; i.removeAttribute("src");
 }
 function ytImagem(t){
@@ -547,6 +559,16 @@ function ytImagem(t){
     setTimeout(() => ytImagem(estado && estado.telao), 2000);
   };
   i.src = "/telao/youtube.mjpg?id=" + encodeURIComponent(id);
+  let escuro = 0;
+  ytLuz = setInterval(() => {
+    if (ytId !== id || !i.classList.contains("on") || !i.naturalWidth) { escuro = 0; return; }
+    const c = ytClaro(i);
+    escuro = c >= 0 && c < 6 ? escuro + 1 : 0;
+    if (escuro === 10){
+      avisar("/telao/erro", {msg: "imagem do YouTube preta há 10 s (" + id + ")"});
+      avisar("/telao/yt-preto", {id});
+    }
+  }, 1000);
 }
 
 // ---------------- canal com o OX Show (reconecta sozinho)

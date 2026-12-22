@@ -1788,7 +1788,7 @@ def fechar_youtube(retomar_vymber=True):
 YTT = {"p": None, "ws": None, "alvo": None, "trava": threading.Lock(), "n": 0, "filtro": "youtube",
        "porta": lambda: int((CFG.get("youtube_telao") or {}).get("porta_cdp") or 9336), "id": None, "aberto_em": 0.0}
 # último quadro da página do YouTube (JPEG) para o /telao/youtube.mjpg
-QUADRO = {"jpg": None, "id": None, "n": 0, "cond": threading.Condition()}
+QUADRO = {"jpg": None, "id": None, "n": 0, "t": 0.0, "cond": threading.Condition()}
 YTT_CSS = """
 html,body{overflow:hidden!important;background:#000!important;margin:0!important}
 #movie_player,.html5-video-player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;
@@ -1881,7 +1881,7 @@ def _ytt_transmitir_uma(id_, w, h):
                 jpg = base64.b64decode(p["data"])
                 chegou = True
                 with QUADRO["cond"]:
-                    QUADRO["jpg"], QUADRO["id"] = jpg, id_
+                    QUADRO["jpg"], QUADRO["id"], QUADRO["t"] = jpg, id_, time.time()
                     QUADRO["n"] += 1
                     QUADRO["cond"].notify_all()
             elif m.get("error"):
@@ -2104,6 +2104,88 @@ def ytt_seguir(t, repetir=None):
         atualizar_som_video()
 
 
+# Blindagem (21/12/2026): o telão ficou preto quase 1 h com um vídeo do YouTube "tocando" (sem erro no log).
+# Enquanto um vídeo do YouTube está no telão, a cada segundo confere: anúncio no meio do vídeo (login Premium do
+# telão caiu), aviso "continuar assistindo?", vídeo travado, vídeo sem imagem (preto, medido na própria página),
+# cópia dos quadros parada e, pelo próprio telão, a imagem que chega preta (/telao/yt-preto). Em qualquer caso,
+# registra o motivo no Registro e passa para o próximo da programação. Limites em config youtube_telao.vigia_*.
+YTT_VIGIA_JS = """(() => {
+  const v = document.querySelector('video'), p = document.getElementById('movie_player');
+  const ad = !!document.querySelector('.ad-showing');
+  const pular = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button');
+  if (ad && pular) pular.click();
+  const conf = document.querySelector('yt-confirm-dialog-renderer #confirm-button button, yt-confirm-dialog-renderer #confirm-button');
+  let continuar = false;
+  if (conf && conf.offsetParent !== null) { conf.click(); continuar = true; }
+  let claro = -1;
+  try {
+    if (v && v.readyState >= 2 && v.videoWidth) {
+      const c = window.__oxC || (window.__oxC = document.createElement('canvas')); c.width = 32; c.height = 18;
+      const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(v, 0, 0, 32, 18);
+      const d = g.getImageData(0, 0, 32, 18).data; let s = 0;
+      for (let i = 0; i < d.length; i += 4) s += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11;
+      claro = s / (d.length / 4);
+    }
+  } catch (e) { claro = -2; }
+  const r = v ? v.getBoundingClientRect() : {width: 0, height: 0};
+  return {ad, continuar, t: v ? v.currentTime : 0, pausado: v ? v.paused : true, fim: !!(v && v.ended),
+          w: v ? v.videoWidth : 0, area: r.width * r.height, claro};
+})()"""
+
+
+def _ytt_vigia(t):
+    """Devolve o motivo para tirar o vídeo do ar (ou None). Chamado a cada ~1 s pelo laco_youtube_telao."""
+    cfg = CFG.get("youtube_telao") or {}
+    if cfg.get("vigia") is False:
+        return None
+    agora = time.time()
+    v = YTT.get("vig")
+    if not v or v.get("id") != t["id"]:
+        v = YTT["vig"] = {"id": t["id"], "ult_t": -1.0, "mudou": agora, "preto": None, "sem_img": None, "tx_reset": 0.0}
+    if YTT.get("preto_telao") == t["id"]:
+        YTT["preto_telao"] = None
+        return "o telão recebeu imagem preta do YouTube por vários segundos"
+    e = _ytt_js(YTT_VIGIA_JS) or {}
+    if e.get("continuar"):
+        log.info("YouTube no telão: cliquei em 'continuar assistindo'")
+    if e.get("ad"):
+        return "entrou anúncio no meio do vídeo (o login Premium do YouTube do telão pode ter caído: refazer no painel)"
+    if e.get("fim"):
+        return None
+    lim_travado = float(cfg.get("vigia_travado_s") or 15)
+    lim_preto = float(cfg.get("vigia_preto_s") or 10)
+    tv = float(e.get("t") or 0)
+    if abs(tv - v["ult_t"]) > 0.05:
+        v["ult_t"], v["mudou"] = tv, agora
+    elif agora - v["mudou"] > lim_travado:
+        return f"o vídeo parou em {int(tv) // 60}:{int(tv) % 60:02d} e não andou por {int(lim_travado)} s"
+    if not e.get("w") or not e.get("area"):
+        v["sem_img"] = v["sem_img"] or agora
+        if agora - v["sem_img"] > lim_preto:
+            return "a página do YouTube ficou sem imagem do vídeo"
+    else:
+        v["sem_img"] = None
+    claro = float(e.get("claro") if e.get("claro") is not None else -1)
+    if 0 <= claro < float(cfg.get("vigia_claro_min") or 6):
+        v["preto"] = v["preto"] or agora
+        if agora - v["preto"] > lim_preto:
+            return f"o vídeo ficou preto por {int(lim_preto)} s"
+    else:
+        v["preto"] = None
+    # quadros parados com o vídeo andando: a cópia da imagem travou (o telão congela). Reconecta; se não voltar, segue.
+    if QUADRO.get("id") == t["id"] and agora - float(QUADRO.get("t") or 0) > 8 and agora - v["mudou"] < 3:
+        if not v["tx_reset"]:
+            v["tx_reset"] = agora
+            log.info("YouTube no telão: a cópia da imagem parou, reconectando")
+            if YTT.get("tx"):
+                _ws_fechar(YTT["tx"])
+        elif agora - v["tx_reset"] > 15:
+            return "a imagem do YouTube parou de chegar ao telão"
+    elif agora - float(QUADRO.get("t") or 0) < 2:
+        v["tx_reset"] = 0.0
+    return None
+
+
 def _ytt_abrir_seguro(t):
     try:
         abrir_ytt(t)
@@ -2160,6 +2242,8 @@ def laco_youtube_telao():
                     trecho = (min(ate, dur) if ate > ini else dur) - ini
                     if time.time() - YTT["aberto_em"] > trecho + 120:
                         motivo = f"passou do tempo do trecho ({int(trecho)} s) e não terminou"
+                if not motivo and not fim:
+                    motivo = _ytt_vigia(t)
                 if motivo:
                     YTT["desistiu"] = t["id"]
                     log.warning("YouTube no telão: %s (%s), seguindo", motivo, t.get("titulo") or t.get("video"))
@@ -3535,6 +3619,8 @@ class Handler(BaseHTTPRequestHandler):
                 RODIZIO["n"] += 1
                 ESTADO.publicar()
                 atualizar_som_video()
+            elif rota == "/telao/yt-preto" and corpo.get("id") and str(corpo.get("id")) == str(YTT.get("id")):
+                YTT["preto_telao"] = YTT.get("id")
             elif rota == "/telao/musica-fim" and corpo.get("id") == ESTADO.musica.get("id"):
                 MUSICA.proxima()
             elif rota == "/telao/erro":
