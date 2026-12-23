@@ -29,7 +29,9 @@ final class NFSeService
         private Contador $contador,
         private ProviderRegistry $registry,
         private DanfseRegistry $danfseRegistry
-    ) {}
+    ) {
+        \App\Support\RegistroEnvios::configurar($root, $emitente->cnpj); // 23/12/2026: registro do que vai à prefeitura/Receita
+    }
 
     /** Escolhe o provider: override explícito do emitente, senão pelo município. */
     private function provider(string $municipio): NFSeProvider

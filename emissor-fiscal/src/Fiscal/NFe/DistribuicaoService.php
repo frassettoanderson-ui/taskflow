@@ -20,6 +20,7 @@ final class DistribuicaoService
 
     public function __construct(private string $root, private Emitente $emitente, private int $ambiente)
     {
+        \App\Support\RegistroEnvios::configurar($root, $emitente->cnpj);
         $cert = CertificadoManager::carregar($root, $emitente->certPath, $emitente->certPassword);
         $this->tools = new Tools($emitente->nfephpConfig($ambiente), $cert);
         $this->tools->model(55);
@@ -145,7 +146,7 @@ final class DistribuicaoService
     /** Evento 210210 (Ciência da Operação). 135/136 = registrado; 573 = já havia ciência. */
     private function cienciaDaOperacao(string $chave): string
     {
-        $resp = $this->tools->sefazManifesta($chave, 210210);
+        $resp = \App\Fiscal\EnvioSefaz::evento($this->tools, "ciencia-{$chave}", fn () => $this->tools->sefazManifesta($chave, 210210));
         $dom = new \DOMDocument();
         $dom->loadXML($resp);
         $stats = [];

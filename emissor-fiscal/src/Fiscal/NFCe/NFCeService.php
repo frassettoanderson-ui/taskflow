@@ -8,6 +8,8 @@ use App\Support\CertificadoManager;
 use App\Support\Contador;
 use App\Support\Emitente;
 use App\Support\XmlStore;
+use App\Support\RegistroEnvios;
+use App\Fiscal\EnvioSefaz;
 use NFePHP\NFe\Tools;
 use NFePHP\NFe\Complements;
 use App\Fiscal\Danfe\DanfceComFantasia;
@@ -34,6 +36,7 @@ final class NFCeService
                 "Emitente {$emitente->cnpj} sem CSC/CSCid configurados — obrigatórios para NFC-e."
             );
         }
+        RegistroEnvios::configurar($root, $emitente->cnpj);
         $cert = CertificadoManager::carregar($root, $emitente->certPath, $emitente->certPassword);
         $this->tools = new Tools($emitente->nfephpConfig($ambiente), $cert);
         $this->tools->model(65);
@@ -65,7 +68,7 @@ final class NFCeService
         $referencia = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($payload['referencia'] ?? ''));
         if ($referencia !== '') {
             $this->store->salvar($this->emitente->cnpj, $chave, $xmlAssinado, 'pendente');
-            $this->store->salvar($this->emitente->cnpj, "ref-{$referencia}", json_encode(['chave' => $chave, 'numero' => $numero, 'serie' => $this->emitente->nfceSerie, 'em' => date('c')]), 'referencias');
+            EnvioSefaz::gravarReferencia($this->store, $this->emitente->cnpj, $referencia, '65', $chave, $numero, $this->emitente->nfceSerie);
         }
 
         // Contingência offline: não vai à SEFAZ agora; o sistema chama /v1/nfce/transmitir depois.
@@ -77,9 +80,8 @@ final class NFCeService
             ];
         }
 
-        $idLote = str_pad((string) random_int(1, 999999999), 15, '0', STR_PAD_LEFT);
         try {
-            $resp = $this->tools->sefazEnviaLote([$xmlAssinado], $idLote, 1); // sempre síncrono
+            $resp = EnvioSefaz::lote($this->tools, $chave, $xmlAssinado); // sempre síncrono
         } catch (\Throwable $e) {
             if ($referencia === '') {
                 throw $e;
@@ -97,7 +99,15 @@ final class NFCeService
 
         $protNFe = $st->getElementsByTagName('protNFe')->item(0);
         if ($protNFe === null) {
+            if ($referencia !== '' && EnvioSefaz::emProcessamento($cStat)) {
+                // 103/105: a SEFAZ recebeu e ainda está processando (não é recusa): fica pendente e é consultada depois
+                return [
+                    'status' => 'pendente', 'chave' => $chave, 'numero' => $numero, 'protocolo' => null,
+                    'motivo' => trim("{$cStat} - {$xMotivo}") . ' (SEFAZ ainda processando)', 'xml' => null,
+                ];
+            }
             $this->store->salvar($this->emitente->cnpj, $chave, $xmlAssinado, 'rejeitado');
+            $this->marcarReferencia($referencia, $chave, $numero, 'rejeitado');
             return [
                 'status' => 'rejeitado', 'chave' => $chave, 'numero' => $numero, 'protocolo' => null,
                 'motivo' => trim("{$cStat} - {$xMotivo}"), 'xml' => null,
@@ -111,6 +121,7 @@ final class NFCeService
         if ($protStat === '100') {
             $xmlProc = Complements::toAuthorize($xmlAssinado, $resp);
             $arquivo = $this->store->salvar($this->emitente->cnpj, $chave, $xmlProc, 'autorizado');
+            $this->marcarReferencia($referencia, $chave, $numero, 'autorizado');
             return [
                 'status' => 'autorizado', 'chave' => $chave, 'numero' => $numero, 'protocolo' => $nProt,
                 'motivo' => trim("{$protStat} - {$protMotivo}"), 'xml' => $xmlProc, 'arquivo' => $arquivo,
@@ -118,6 +129,7 @@ final class NFCeService
         }
 
         $this->store->salvar($this->emitente->cnpj, $chave, $xmlAssinado, 'rejeitado');
+        $this->marcarReferencia($referencia, $chave, $numero, 'rejeitado');
         return [
             'status' => 'rejeitado', 'chave' => $chave, 'numero' => $numero, 'protocolo' => $nProt,
             'motivo' => trim("{$protStat} - {$protMotivo}"), 'xml' => null,
@@ -127,9 +139,15 @@ final class NFCeService
     /** Chave/número guardados para uma referência (venda) antes do envio; null se o emissor nunca recebeu. */
     public function porReferencia(string $referencia): ?array
     {
-        $referencia = preg_replace('/[^A-Za-z0-9_-]/', '', $referencia);
-        $j = $referencia === '' ? null : $this->store->recuperar($this->emitente->cnpj, "ref-{$referencia}", 'referencias');
-        return $j ? json_decode($j, true) : null;
+        return EnvioSefaz::lerReferencia($this->store, $this->emitente->cnpj, $referencia);
+    }
+
+    /** Depois da resposta da SEFAZ: a referência guarda como terminou (sem isso = ficou sem resposta). */
+    private function marcarReferencia(string $referencia, string $chave, int $numero, string $status): void
+    {
+        if ($referencia !== '') {
+            EnvioSefaz::gravarReferencia($this->store, $this->emitente->cnpj, $referencia, '65', $chave, $numero, $this->emitente->nfceSerie, $status);
+        }
     }
 
     /**
@@ -138,39 +156,7 @@ final class NFCeService
      */
     public function sincronizar(string $chave): array
     {
-        try {
-            $resp = $this->tools->sefazConsultaChave($chave);
-        } catch (\Throwable $e) {
-            return ['status' => 'pendente', 'chave' => $chave, 'protocolo' => null, 'motivo' => 'SEFAZ sem resposta: ' . $e->getMessage()];
-        }
-        $st = new \DOMDocument();
-        $st->loadXML($resp);
-        $cStat = $st->getElementsByTagName('cStat')->item(0)->nodeValue ?? '';
-        $xMotivo = $st->getElementsByTagName('xMotivo')->item(0)->nodeValue ?? '';
-        $prot = $st->getElementsByTagName('protNFe')->item(0);
-        $pStat = $prot ? ($prot->getElementsByTagName('cStat')->item(0)->nodeValue ?? '') : '';
-        $nProt = $prot ? ($prot->getElementsByTagName('nProt')->item(0)->nodeValue ?? null) : null;
-        if ($cStat === '101' || $cStat === '135' || $cStat === '155') {
-            return ['status' => 'cancelado', 'chave' => $chave, 'protocolo' => $nProt, 'motivo' => trim("{$cStat} - {$xMotivo}")];
-        }
-        if ($cStat === '100' || $pStat === '100') {
-            $assinado = $this->store->recuperar($this->emitente->cnpj, $chave, 'pendente')
-                ?? $this->store->recuperar($this->emitente->cnpj, $chave, 'contingencia')
-                ?? $this->store->recuperar($this->emitente->cnpj, $chave, 'rejeitado');
-            if ($assinado !== null && $this->store->recuperar($this->emitente->cnpj, $chave, 'autorizado') === null) {
-                try {
-                    $this->store->salvar($this->emitente->cnpj, $chave, Complements::toAuthorize($assinado, $resp), 'autorizado');
-                } catch (\Throwable) {
-                    $this->store->salvar($this->emitente->cnpj, "{$chave}-consulta", $resp, 'eventos');
-                }
-            }
-            return ['status' => 'autorizado', 'chave' => $chave, 'protocolo' => $nProt, 'motivo' => trim("{$cStat} - {$xMotivo}"),
-                'xml' => $this->store->recuperar($this->emitente->cnpj, $chave, 'autorizado')];
-        }
-        if ($cStat === '217') {
-            return ['status' => 'nao_consta', 'chave' => $chave, 'protocolo' => null, 'motivo' => trim("{$cStat} - {$xMotivo}")];
-        }
-        return ['status' => 'pendente', 'chave' => $chave, 'protocolo' => null, 'motivo' => trim("{$cStat} - {$xMotivo}")];
+        return EnvioSefaz::sincronizar($this->tools, $this->store, $this->emitente->cnpj, $chave);
     }
 
     /**
@@ -186,9 +172,8 @@ final class NFCeService
         if ($this->store->recuperar($this->emitente->cnpj, $chave, 'autorizado') !== null) {
             return $this->sincronizar($chave);
         }
-        $idLote = str_pad((string) random_int(1, 999999999), 15, '0', STR_PAD_LEFT);
         try {
-            $resp = $this->tools->sefazEnviaLote([$xml], $idLote, 1);
+            $resp = EnvioSefaz::lote($this->tools, $chave, $xml);
         } catch (\Throwable $e) {
             return ['status' => 'pendente', 'chave' => $chave, 'protocolo' => null, 'motivo' => 'SEFAZ sem resposta: ' . $e->getMessage()];
         }
@@ -205,7 +190,7 @@ final class NFCeService
         if ($cStat === '204' || $cStat === '539') {
             return $this->sincronizar($chave); // duplicidade: já foi autorizada antes
         }
-        if ($cStat === '108' || $cStat === '109' || $cStat === '') {
+        if ($cStat === '108' || $cStat === '109' || $cStat === '' || (!$prot && EnvioSefaz::emProcessamento($cStat))) {
             return ['status' => 'pendente', 'chave' => $chave, 'protocolo' => null, 'motivo' => trim("{$cStat} - {$xMotivo}")];
         }
         return ['status' => 'rejeitado', 'chave' => $chave, 'protocolo' => null, 'motivo' => trim("{$cStat} - {$xMotivo}")];
@@ -233,7 +218,7 @@ final class NFCeService
         if (mb_strlen($justificativa) < 15) {
             throw new \InvalidArgumentException('Justificativa deve ter ao menos 15 caracteres.');
         }
-        $resp = $this->tools->sefazCancela($chave, $justificativa, $protocolo);
+        $resp = EnvioSefaz::evento($this->tools, "cancelamento-{$chave}", fn () => $this->tools->sefazCancela($chave, $justificativa, $protocolo));
         $sucesso = str_contains($resp, '<cStat>135</cStat>') || str_contains($resp, '<cStat>155</cStat>');
         if ($sucesso) {
             $this->store->salvar($this->emitente->cnpj, "{$chave}-canc", $resp, 'eventos');
@@ -264,7 +249,7 @@ final class NFCeService
         if ($nIni < 1 || $nFin < $nIni) {
             throw new \InvalidArgumentException('Faixa de numeração inválida.');
         }
-        $resp = $this->tools->sefazInutiliza($serie, $nIni, $nFin, $justificativa);
+        $resp = EnvioSefaz::evento($this->tools, "inutilizacao-65-{$serie}-{$nIni}-{$nFin}", fn () => $this->tools->sefazInutiliza($serie, $nIni, $nFin, $justificativa));
         $st = new \DOMDocument();
         $st->loadXML($resp);
         $infInut = $st->getElementsByTagName('infInut');

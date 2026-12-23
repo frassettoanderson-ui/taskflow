@@ -136,6 +136,15 @@ final class NFeBuilder
             $enderDest->CEP = $this->soDigitos($e['cep'] ?? '');
             $enderDest->cPais = '1058';
             $enderDest->xPais = 'BRASIL';
+            // Destinatário no exterior (ex.: fornecedor da NF-e de importação): UF EX, município 9999999,
+            // país do código BACEN (pais_cod / pais_nome) e sem CEP.
+            if (($e['uf'] ?? '') === 'EX') {
+                $enderDest->cMun = '9999999';
+                $enderDest->xMun = 'EXTERIOR';
+                $enderDest->CEP = null;
+                $enderDest->cPais = (string) ($e['pais_cod'] ?? '');
+                $enderDest->xPais = (string) ($e['pais_nome'] ?? '');
+            }
             $make->tagenderDest($enderDest);
         }
 
@@ -148,6 +157,8 @@ final class NFeBuilder
         $somaBcSt = 0.0;
         $somaSt = 0.0;
         $somaIpiDevol = 0.0;
+        $somaII = 0.0;
+        $somaIpi = 0.0;
         $somaDifal = ['vICMSUFDest' => 0.0, 'vFCPUFDest' => 0.0];
         $somaAcess = ['vFrete' => 0.0, 'vSeg' => 0.0, 'vDesc' => 0.0, 'vOutro' => 0.0];
         foreach (array_values($p['itens']) as $i => $item) {
@@ -178,6 +189,10 @@ final class NFeBuilder
             $prod->qTrib = $prod->qCom;
             $prod->vUnTrib = $prod->vUnCom;
             $prod->indTot = 1;
+            // Código de benefício fiscal da UF (ex.: SC830015 no diferimento do TTD de SC)
+            if (!empty($item['cbenef'])) {
+                $prod->cBenef = (string) $item['cbenef'];
+            }
             // Frete, seguro, desconto e outras despesas do item (ex.: devolução repete os da compra)
             foreach (['vFrete' => 'valor_frete', 'vSeg' => 'valor_seguro', 'vDesc' => 'valor_desconto', 'vOutro' => 'valor_outros'] as $tagXml => $campo) {
                 $v = round((float) ($item[$campo] ?? 0), 2);
@@ -187,6 +202,41 @@ final class NFeBuilder
                 }
             }
             $make->tagprod($prod);
+
+            // Importação (CFOP 3xxx): declaração de importação (DI ou DUIMP no nDI) + adições do item.
+            // importacao = {numero, data, local, uf, data_desembaraco, via_transporte, afrmm?, intermedio?,
+            //   cnpj_adquirente?, uf_terceiro?, exportador, adicoes:[{numero, sequencial, fabricante, desconto?}]}
+            if (!empty($item['importacao'])) {
+                $di = $item['importacao'];
+                $tDi = new \stdClass();
+                $tDi->item = $n;
+                $tDi->nDI = (string) $di['numero'];
+                $tDi->dDI = (string) $di['data'];
+                $tDi->xLocDesemb = (string) $di['local'];
+                $tDi->UFDesemb = strtoupper((string) $di['uf']);
+                $tDi->dDesemb = (string) ($di['data_desembaraco'] ?? $di['data']);
+                $tDi->tpViaTransp = (int) ($di['via_transporte'] ?? 1);
+                if ((int) $tDi->tpViaTransp === 1) {
+                    $tDi->vAFRMM = number_format((float) ($di['afrmm'] ?? 0), 2, '.', '');
+                }
+                $tDi->tpIntermedio = (int) ($di['intermedio'] ?? 1);
+                if (!empty($di['cnpj_adquirente'])) {
+                    $tDi->CNPJ = $this->soDigitos($di['cnpj_adquirente']);
+                    $tDi->UFTerceiro = !empty($di['uf_terceiro']) ? strtoupper((string) $di['uf_terceiro']) : null;
+                }
+                $tDi->cExportador = (string) ($di['exportador'] ?? '');
+                $make->tagDI($tDi);
+                foreach (($di['adicoes'] ?? [['numero' => 1, 'sequencial' => 1]]) as $ad) {
+                    $adi = new \stdClass();
+                    $adi->item = $n;
+                    $adi->nDI = $tDi->nDI;
+                    $adi->nAdicao = (int) ($ad['numero'] ?? 1);
+                    $adi->nSeqAdic = (int) ($ad['sequencial'] ?? 1);
+                    $adi->cFabricante = (string) ($ad['fabricante'] ?? $tDi->cExportador);
+                    $adi->vDescDI = (float) ($ad['desconto'] ?? 0) > 0 ? number_format((float) $ad['desconto'], 2, '.', '') : null;
+                    $make->tagadi($adi);
+                }
+            }
 
             $imposto = new \stdClass();
             $imposto->item = $n;
@@ -200,6 +250,8 @@ final class NFeBuilder
             $somaBcSt += $totItem['vBCST'];
             $somaSt += $totItem['vST'];
             $somaIpiDevol += $totItem['vIPIDevol'];
+            $somaII += $totItem['vII'] ?? 0.0;
+            $somaIpi += $totItem['vIPI'] ?? 0.0;
 
             // DIFAL — venda interestadual a consumidor final não contribuinte (EC 87/2015):
             // difal = {bc, aliquota_interna (UF destino), aliquota_interestadual (4/7/12), fcp?}. Partilha 100% destino.
@@ -245,14 +297,15 @@ final class NFeBuilder
         $icmsTot->vFrete = number_format($somaAcess['vFrete'], 2, '.', '');
         $icmsTot->vSeg = number_format($somaAcess['vSeg'], 2, '.', '');
         $icmsTot->vDesc = number_format($somaAcess['vDesc'], 2, '.', '');
-        $icmsTot->vII = '0.00';
-        $icmsTot->vIPI = '0.00';
+        $icmsTot->vII = number_format($somaII, 2, '.', '');
+        $icmsTot->vIPI = number_format($somaIpi, 2, '.', '');
         $icmsTot->vIPIDevol = number_format($somaIpiDevol, 2, '.', '');
         $icmsTot->vPIS = number_format($somaPis, 2, '.', '');
         $icmsTot->vCOFINS = number_format($somaCofins, 2, '.', '');
         $icmsTot->vOutro = number_format($somaAcess['vOutro'], 2, '.', '');
-        // vNF = produtos − desconto + frete + seguro + outras + ICMS-ST destacado + IPI devolvido
-        $vNF = $totalProd - $somaAcess['vDesc'] + $somaAcess['vFrete'] + $somaAcess['vSeg'] + $somaAcess['vOutro'] + $somaSt + $somaIpiDevol;
+        // vNF = produtos − desconto + frete + seguro + outras + ICMS-ST destacado + II + IPI + IPI devolvido
+        $vNF = $totalProd - $somaAcess['vDesc'] + $somaAcess['vFrete'] + $somaAcess['vSeg'] + $somaAcess['vOutro'] + $somaSt
+            + $somaII + $somaIpi + $somaIpiDevol;
         $icmsTot->vNF = number_format($vNF, 2, '.', '');
         $make->tagICMSTot($icmsTot);
 
@@ -266,7 +319,7 @@ final class NFeBuilder
         $pag = new \stdClass();
         $make->tagpag($pag);
         $detPag = new \stdClass();
-        if (in_array($finNFe, [3, 4], true)) {
+        if (in_array($finNFe, [3, 4], true) || (string) ($p['pagamento']['forma'] ?? '') === '90') {
             // Ajuste e devolução não têm pagamento: tPag 90 com valor zero (exigência do leiaute).
             $detPag->tPag = '90';
             $detPag->vPag = '0.00';
@@ -274,6 +327,10 @@ final class NFeBuilder
             $detPag->indPag = 0;
             $detPag->tPag = (string) ($p['pagamento']['forma'] ?? '01'); // 01 dinheiro, 03 crédito, 04 débito, 17 Pix
             $detPag->vPag = number_format($vNF, 2, '.', '');
+            // 99 = outros: o leiaute exige a descrição do meio de pagamento (xPag)
+            if ($detPag->tPag === '99') {
+                $detPag->xPag = (string) ($p['pagamento']['descricao'] ?? 'Outros');
+            }
             // cartão / Pix sem TEF integrado: grupo card com tpIntegra=2 (rejeição 391)
             if (in_array($detPag->tPag, ['03', '04', '10', '11', '12', '13', '17'], true)) {
                 $detPag->tpIntegra = 2;
@@ -322,6 +379,13 @@ final class NFeBuilder
         $cst = (string) ($it['cst_' . $qual] ?? '07');
         $aliq = isset($it['aliquota_' . $qual]) ? (float) $it['aliquota_' . $qual] : 0.0;
         $vprod = max(0.0, round($vprod - (float) ($it['valor_desconto'] ?? 0), 2)); // base = valor líquido do item
+        // base informada (ex.: PIS/COFINS-importação sobre o valor aduaneiro, CST 50+): usa a base e o valor dados
+        if (isset($it['bc_' . $qual]) && $aliq > 0) {
+            $bc = round((float) $it['bc_' . $qual], 2);
+            $v = isset($it['valor_' . $qual]) ? (float) $it['valor_' . $qual] : round($bc * $aliq / 100, 2);
+            return ['cst' => $cst, 'vBC' => number_format($bc, 2, '.', ''), 'p' => number_format($aliq, 4, '.', ''),
+                    'v' => number_format($v, 2, '.', '')];
+        }
         if (in_array($cst, ['01', '02'], true) && $aliq > 0) {
             return ['cst' => $cst, 'vBC' => number_format($vprod, 2, '.', ''), 'p' => number_format($aliq, 4, '.', ''),
                     'v' => number_format(round($vprod * $aliq / 100, 2), 2, '.', '')];
@@ -333,7 +397,7 @@ final class NFeBuilder
     {
         $origem = (string) ($it['origem'] ?? 0); // 0 = nacional
         $vprodF = number_format($vprod, 2, '.', '');
-        $totIcms = ['vBC' => 0.0, 'vICMS' => 0.0, 'vBCST' => 0.0, 'vST' => 0.0, 'vIPIDevol' => 0.0];
+        $totIcms = ['vBC' => 0.0, 'vICMS' => 0.0, 'vBCST' => 0.0, 'vST' => 0.0, 'vIPIDevol' => 0.0, 'vII' => 0.0, 'vIPI' => 0.0];
 
         if ($this->emitente['CRT'] == 1) {
             // Simples Nacional -> ICMSSN
@@ -349,6 +413,17 @@ final class NFeBuilder
             $tributa = !in_array($cst, ['30', '40', '41', '50', '60'], true) && $aliq > 0;
             $bc = isset($it['bc_icms']) ? (float) $it['bc_icms'] : $vprod;
             $vIcms = $tributa ? (isset($it['valor_icms']) ? (float) $it['valor_icms'] : round($bc * $aliq / 100, 2)) : 0.0;
+            // CST 51 com diferimento: icms_dif = {pdif} (percentual diferido). ICMS da operação = base × alíquota;
+            // diferido = operação × pDif; destacado = operação − diferido (100% = ICMS zerado)
+            $dif = null;
+            if ($cst === '51' && isset($it['icms_dif'])) {
+                $pDif = (float) ($it['icms_dif']['pdif'] ?? 100);
+                $vOp = round($bc * $aliq / 100, 2);
+                $vDif = round($vOp * $pDif / 100, 2);
+                $dif = ['pDif' => $pDif, 'vICMSOp' => $vOp, 'vICMSDif' => $vDif];
+                $vIcms = round($vOp - $vDif, 2);
+                $tributa = true;
+            }
 
             $icms = new \stdClass();
             $icms->item = $item;
@@ -358,6 +433,11 @@ final class NFeBuilder
             $icms->vBC = number_format($tributa ? $bc : $vprod, 2, '.', '');
             $icms->pICMS = number_format($aliq, 2, '.', '');
             $icms->vICMS = number_format($vIcms, 2, '.', '');
+            if ($dif !== null) {
+                $icms->vICMSOp = number_format($dif['vICMSOp'], 2, '.', '');
+                $icms->pDif = number_format($dif['pDif'], 4, '.', '');
+                $icms->vICMSDif = number_format($dif['vICMSDif'], 2, '.', '');
+            }
             // ICMS-ST destacado (CST 10/30/70/90) — ex.: devolução de compra recebida com ST
             if (in_array($cst, ['10', '30', '70', '90'], true) && !empty($it['st'])) {
                 $st = $it['st'];
@@ -400,6 +480,40 @@ final class NFeBuilder
             $ibscbs->gCBS_pCBS = number_format($pCbs, 4, '.', '');
             $ibscbs->gCBS_vCBS = number_format(round($vprod * $pCbs / 100, 2), 2, '.', '');
             $make->tagIBSCBS($ibscbs);
+        }
+
+        // IPI (opcional): ipi = {cst, aliquota?, bc?, valor?, enquadramento?}. CST 00/49/50/99 tributa
+        // (IPITrib); 01-05/51-55 não tributado (IPINT). Sem o campo, a nota sai sem grupo IPI, como antes.
+        if (!empty($it['ipi'])) {
+            $ip = $it['ipi'];
+            $cstIpi = str_pad((string) ($ip['cst'] ?? '50'), 2, '0', STR_PAD_LEFT);
+            $tagIpi = new \stdClass();
+            $tagIpi->item = $item;
+            $tagIpi->cEnq = (string) ($ip['enquadramento'] ?? '999');
+            $tagIpi->CST = $cstIpi;
+            if (in_array($cstIpi, ['00', '49', '50', '99'], true)) {
+                $bcIpi = round((float) ($ip['bc'] ?? $vprod), 2);
+                $pIpi = (float) ($ip['aliquota'] ?? 0);
+                $vIpi = isset($ip['valor']) ? round((float) $ip['valor'], 2) : round($bcIpi * $pIpi / 100, 2);
+                $tagIpi->vBC = number_format($bcIpi, 2, '.', '');
+                $tagIpi->pIPI = number_format($pIpi, 4, '.', '');
+                $tagIpi->vIPI = number_format($vIpi, 2, '.', '');
+                $totIcms['vIPI'] = $vIpi;
+            }
+            $make->tagIPI($tagIpi);
+        }
+
+        // Imposto de importação (CFOP 3xxx): ii = {bc, despesas_aduaneiras?, valor, iof?}
+        if (!empty($it['ii'])) {
+            $iiD = $it['ii'];
+            $tagII = new \stdClass();
+            $tagII->item = $item;
+            $tagII->vBC = number_format((float) ($iiD['bc'] ?? 0), 2, '.', '');
+            $tagII->vDespAdu = number_format((float) ($iiD['despesas_aduaneiras'] ?? 0), 2, '.', '');
+            $tagII->vII = number_format((float) ($iiD['valor'] ?? 0), 2, '.', '');
+            $tagII->vIOF = number_format((float) ($iiD['iof'] ?? 0), 2, '.', '');
+            $make->tagII($tagII);
+            $totIcms['vII'] = round((float) ($iiD['valor'] ?? 0), 2);
         }
 
         // PIS/COFINS: regime cumulativo (Lucro Presumido) manda CST 01 + aliquota_pis/aliquota_cofins (0,65% / 3%)

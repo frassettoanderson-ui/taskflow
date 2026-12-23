@@ -202,14 +202,19 @@ final class IpmAtendeNetProvider implements NFSeProvider
             CURLOPT_POSTFIELDS     => ['xml' => $xml], // multipart/form-data
             CURLOPT_TIMEOUT        => 60,
         ]);
+        // 23/12/2026: o XML vai registrado antes do envio e a resposta depois (a senha vai no cabeçalho, não no registro)
+        \App\Support\RegistroEnvios::enviado('nfse-ipm', $xml);
         $body = curl_exec($ch);
         if ($body === false) {
             $err = curl_error($ch);
             curl_close($ch);
-            throw new \RuntimeException('Falha na comunicação com o IPM/Atende.Net: ' . $err);
+            $erro = new \RuntimeException('Falha na comunicação com o IPM/Atende.Net: ' . $err);
+            \App\Support\RegistroEnvios::semResposta('nfse-ipm', $erro);
+            throw $erro;
         }
         $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
+        \App\Support\RegistroEnvios::resposta('nfse-ipm', "HTTP {$status}\n" . (string) $body);
         return ['status' => $status, 'body' => (string) $body];
     }
 

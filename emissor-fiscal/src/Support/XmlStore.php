@@ -30,11 +30,14 @@ final class XmlStore
         $chave = self::nomeSeguro($chave);
         $tipo = self::nomeSeguro($tipo);
         $dir = "{$this->root}/storage/xml/{$cnpj}/{$tipo}";
-        if (!is_dir($dir)) {
-            mkdir($dir, 0770, true);
+        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
+            throw new \RuntimeException("Não foi possível criar a pasta {$tipo}.");
         }
         $arquivo = "{$dir}/{$chave}.xml";
-        file_put_contents($arquivo, $xml);
+        // 23/12/2026: falha ao gravar não pode passar em silêncio (o XML se perderia, como em outubro)
+        if (@file_put_contents($arquivo, $xml, LOCK_EX) !== strlen($xml)) {
+            throw new \RuntimeException("Não foi possível gravar o XML ({$tipo}/{$chave}).");
+        }
         return $arquivo;
     }
 

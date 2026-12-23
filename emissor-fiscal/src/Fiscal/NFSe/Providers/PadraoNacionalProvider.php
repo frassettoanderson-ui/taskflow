@@ -47,6 +47,7 @@ final class PadraoNacionalProvider implements NFSeProvider
         $dps = $this->montarDPS($emitente, $payload, $ambiente, $numero, $serie);
         $assinado = Signer::sign($cert, $dps, 'infDPS', 'Id');
         $assinado = $this->normalizarXml($assinado);
+        \App\Support\RegistroEnvios::enviado("nfse-dps-{$serie}-{$numero}", $assinado); // a DPS legível, antes do envio
 
         $gzB64 = base64_encode(gzencode($assinado));
         $resp = $this->request($cert, 'POST', '/nfse', $ambiente, ['dpsXmlGZipB64' => $gzB64]);
@@ -313,12 +314,24 @@ XML;
             $opts[CURLOPT_HTTPHEADER] = $headers;
             curl_setopt_array($ch, $opts);
 
+            // 23/12/2026: tudo que vai à Receita fica registrado (pedido antes, resposta depois)
+            $rotulo = 'nfse' . preg_replace('/[^A-Za-z0-9]+/', '-', $caminho);
+            if ($metodo !== 'GET') {
+                \App\Support\RegistroEnvios::enviado($rotulo, (string) ($opts[CURLOPT_POSTFIELDS] ?? ''));
+            }
             $body = curl_exec($ch);
             if ($body === false) {
-                throw new \RuntimeException('Falha na comunicação com o ambiente nacional: ' . curl_error($ch));
+                $erro = new \RuntimeException('Falha na comunicação com o ambiente nacional: ' . curl_error($ch));
+                if ($metodo !== 'GET') {
+                    \App\Support\RegistroEnvios::semResposta($rotulo, $erro);
+                }
+                throw $erro;
             }
             $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             curl_close($ch);
+            if ($metodo !== 'GET') {
+                \App\Support\RegistroEnvios::resposta($rotulo, "HTTP {$status}\n" . (string) $body);
+            }
             return ['status' => $status, 'body' => (string) $body];
         } finally {
             @unlink($pem);

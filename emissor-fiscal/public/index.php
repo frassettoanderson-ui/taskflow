@@ -217,6 +217,23 @@ $router->add('POST', '/v1/xml/periodo', function (Request $req) use ($root) {
         $lista[] = ['arquivo' => $arq, 'nome' => "{$chaves[$chave]}/eventos/{$nome}.xml", 'tipo' => $tipo,
             'modelo' => substr($chave, 20, 2), 'serie' => (int) substr($chave, 22, 3), 'numero' => (int) substr($chave, 25, 9), 'chave' => $chave];
     }
+    // Inutilizações (homologadas, produção) feitas no mês: vão no pacote do mês em que a SEFAZ registrou.
+    foreach (glob("{$base}/eventos/inut-*.xml") ?: [] as $arq) {
+        $xml = (string) file_get_contents($arq);
+        if (!str_contains($xml, '<tpAmb>1</tpAmb>') || !preg_match('#<cStat>102</cStat>#', $xml)) continue;
+        if (!preg_match('#<dhRecbto>(\d{4})-(\d{2})#', $xml, $d) || "{$d[1]}-{$d[2]}" !== $mes) continue;
+        preg_match('#<mod>(\d+)</mod>#', $xml, $mo);
+        preg_match('#<serie>(\d+)</serie>#', $xml, $se);
+        preg_match('#<nNFIni>(\d+)</nNFIni>#', $xml, $ni);
+        preg_match('#<nNFFin>(\d+)</nNFFin>#', $xml, $nf);
+        $modelo = $mo[1] ?? '65';
+        $pasta = $modelo === '65' ? 'NFC-e' : 'NF-e';
+        $ini = (int) ($ni[1] ?? 0); $fim = (int) ($nf[1] ?? $ini);
+        $faixa = $ini === $fim ? "{$ini}" : "{$ini} a {$fim}";
+        $lista[] = ['arquivo' => $arq, 'nome' => "{$pasta}/inutilizadas/{$pasta} {$faixa} inutilizada.xml", 'tipo' => 'inutilizacao',
+            'modelo' => $modelo, 'serie' => (int) ($se[1] ?? 1), 'numero' => $ini, 'numero_final' => $fim, 'chave' => ''];
+    }
+
     usort($lista, fn ($a, $b) => [$a['modelo'], $a['serie'], $a['numero'], $a['tipo']] <=> [$b['modelo'], $b['serie'], $b['numero'], $b['tipo']]);
 
     $tmp = tempnam(sys_get_temp_dir(), 'xmlzip');
@@ -317,6 +334,21 @@ $router->add('POST', '/v1/nfe/consultar', function (Request $req) use ($nfeDoEmi
         Response::erro('chave de acesso inválida (44 dígitos).', 400);
     }
     Response::ok($nfeDoEmitente($req)->consultar($chave));
+});
+
+// NF-e que ficou pendente (SEFAZ sem resposta): consulta e, se autorizada, guarda o XML autorizado. (23/12/2026)
+$router->add('POST', '/v1/nfe/sincronizar', function (Request $req) use ($nfeDoEmitente) {
+    $chave = (string) ($req->body['chave'] ?? '');
+    if (strlen($chave) !== 44) {
+        Response::erro('chave de acesso inválida (44 dígitos).', 400);
+    }
+    Response::ok($nfeDoEmitente($req)->sincronizar($chave));
+});
+
+// Chave/número que o emissor reservou para uma referência (id do pedido/devolução) antes de enviar à SEFAZ.
+$router->add('POST', '/v1/nfe/referencia', function (Request $req) use ($nfeDoEmitente) {
+    $r = $nfeDoEmitente($req)->porReferencia((string) ($req->body['referencia'] ?? ''));
+    Response::ok(['encontrada' => $r !== null] + ($r ?? []));
 });
 
 $router->add('POST', '/v1/nfe/inutilizar', function (Request $req) use ($nfeDoEmitente) {
