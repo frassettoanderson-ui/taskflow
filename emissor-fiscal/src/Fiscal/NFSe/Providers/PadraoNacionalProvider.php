@@ -190,6 +190,10 @@ XML;
         $nbs = $this->soDigitos((string) ($serv['nbs'] ?? ''));
         $tagNbs = strlen($nbs) === 9 ? "\n        <cNBS>{$nbs}</cNBS>" : '';
 
+        // Informações complementares (opcional, até 2000): o leiaute não aceita quebra de linha aqui. Sem texto a tag não vai.
+        $infCompl = $this->textoNacional((string) ($serv['informacoes_complementares'] ?? ''), 2000);
+        $tagInfCompl = $infCompl !== '' ? "\n      <infoCompl><xInfComp>{$infCompl}</xInfComp></infoCompl>" : '';
+
         // opSimpNac: 1=Não optante, 2=MEI, 3=ME/EPP
         $opSimpNac = match ($e->crt) {
             4 => 2,       // MEI
@@ -251,7 +255,7 @@ XML;
       <cServ>
         <cTribNac>{$cTribNac}</cTribNac>
         <xDescServ>{$descServ}</xDescServ>{$tagNbs}
-      </cServ>
+      </cServ>{$tagInfCompl}
     </serv>
     <valores>
       <vServPrest><vServ>{$valor}</vServ></vServPrest>
@@ -281,7 +285,40 @@ XML;
             ? '<email>' . htmlspecialchars($toma['email'], ENT_XML1) . '</email>'
             : '';
 
-        return "<toma>{$doc}<xNome>{$nome}</xNome>{$email}</toma>";
+        return "<toma>{$doc}<xNome>{$nome}</xNome>{$this->enderecoTomador($toma)}{$email}</toma>";
+    }
+
+    /**
+     * Endereço nacional do tomador (28/12/2026), opcional: só quem manda tomador.endereco tem a tag <end>.
+     * No leiaute, cMun, CEP, xLgr, nro e xBairro são obrigatórios dentro do grupo: faltou um, o grupo não vai.
+     */
+    private function enderecoTomador(array $toma): string
+    {
+        $e = $toma['endereco'] ?? null;
+        if (!is_array($e)) {
+            return '';
+        }
+        $cMun = $this->soDigitos((string) ($e['codigo_municipio'] ?? ''));
+        $cep = $this->soDigitos((string) ($e['cep'] ?? ''));
+        $lgr = $this->textoNacional((string) ($e['logradouro'] ?? ''), 255);
+        $nro = $this->textoNacional((string) ($e['numero'] ?? ''), 60);
+        $cpl = $this->textoNacional((string) ($e['complemento'] ?? ''), 156);
+        $bairro = $this->textoNacional((string) ($e['bairro'] ?? ''), 60);
+        if (strlen($cMun) !== 7 || strlen($cep) !== 8 || $lgr === '' || $nro === '' || $bairro === '') {
+            return '';
+        }
+        return "<end><endNac><cMun>{$cMun}</cMun><CEP>{$cep}</CEP></endNac><xLgr>{$lgr}</xLgr><nro>{$nro}</nro>"
+            . ($cpl !== '' ? "<xCpl>{$cpl}</xCpl>" : '')
+            . "<xBairro>{$bairro}</xBairro></end>";
+    }
+
+    /** Texto no padrão TSString do leiaute nacional: uma linha só, caracteres até U+00FF, sem espaço nas pontas; já escapado para XML. */
+    private function textoNacional(string $v, int $max): string
+    {
+        $v = strtr($v, ['–' => '-', '—' => '-', '•' => '-', '“' => '"', '”' => '"', '‘' => "'", '’' => "'", '…' => '...', "\u{00A0}" => ' ']);
+        $v = preg_replace('/[^\x{0020}-\x{007E}\x{00A1}-\x{00FF}]/u', ' ', $v) ?? '';
+        $v = trim(preg_replace('/\s+/u', ' ', $v) ?? '');
+        return htmlspecialchars(trim(mb_substr($v, 0, $max)), ENT_XML1);
     }
 
     /**

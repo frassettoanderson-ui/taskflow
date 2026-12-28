@@ -45,6 +45,15 @@ fala o mesmo **payload normalizado** — quem varia é a tradução interna.
 - ✅ **Emitido na produção restrita** (COMPLEMENTARE, 04/09/2025) e em produção.
 - 🔜 Adaptadores municipais (ABRASF etc.) — só quando surgir cliente fora do padrão.
 
+## Endereço do tomador e informações complementares (28/12/2026, opcionais)
+
+- `tomador.endereco` = `{cep, codigo_municipio, logradouro, numero, complemento?, bairro}` -> `<toma><end>`. Faltou um dos
+  obrigatórios, o grupo não vai. A Receita confere: E0240 (CEP fora da cidade), E0244/E0245 (cidade x cadastro CNPJ/CPF).
+- `servico.informacoes_complementares` -> `<serv><infoCompl><xInfComp>` (até 2000, sem quebra de linha).
+- Sem esses campos a DPS é idêntica à anterior. Só no Padrão Nacional.
+- ⚠️ Leiaute: mandamos 1.00. A produção restrita já só aceita 1.02 (NT 009: `finNFSe` antes de `cLocEmi`, `indDest` antes
+  de `serv`); a produção mantém o endpoint atual, sem data de desligamento.
+
 ## Rota de cancelamento
 
 `POST /v1/nfse/cancelar` — `{emitente, chave | numero, justificativa (≥15),
