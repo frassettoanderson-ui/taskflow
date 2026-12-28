@@ -50,6 +50,10 @@ final class Emitente
         public readonly string $nfseProcurador = '',
         // DANFE/DANFCE com o nome fantasia em destaque e a razão social abaixo (opcional, por emitente).
         public readonly bool $danfeFantasia = false,
+        // NFS-e Nacional: leiaute da DPS em produção ('1.02' = NT 009, endpoint v2). Vazio = 1.00, o de sempre.
+        public readonly string $nfseLeiaute = '',
+        // Inscrição municipal que vai na DPS nacional (só para município com cadastro no CNC). Vazio = não vai.
+        public readonly string $nfseIm = '',
     ) {}
 
     /** Ambiente efetivo deste emitente (o próprio, ou o global quando não definido). */
@@ -102,6 +106,8 @@ final class Emitente
             ambiente:       (int) ($d['ambiente'] ?? 0),
             nfseProcurador: preg_replace('/\D/', '', (string) ($d['nfse_procurador'] ?? '')),
             danfeFantasia:  !empty($d['danfe_fantasia']),
+            nfseLeiaute:    (string) ($d['nfse_leiaute'] ?? ''),
+            nfseIm:         (string) ($d['nfse_im'] ?? ''),
         );
     }
 

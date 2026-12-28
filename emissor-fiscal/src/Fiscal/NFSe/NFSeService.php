@@ -126,6 +126,14 @@ final class NFSeService
             throw new \InvalidArgumentException('Justificativa deve ter ao menos 15 caracteres.');
         }
         $provider = $this->provider($municipio);
+        // nota guardada: o evento vai no leiaute (e no endereço) em que ela foi emitida
+        unset($extras['leiaute_nota']);
+        $xmlNota = $provider->nome() === 'nacional' && preg_match('/^[A-Za-z0-9_-]{1,120}$/', $identificador)
+            ? $this->store->recuperar($this->emitente->cnpj, $identificador, 'nfse')
+            : null;
+        if ($xmlNota !== null && preg_match('/<DPS\b[^>]*\bversao="([\d.]+)"/', $xmlNota, $m)) {
+            $extras['leiaute_nota'] = $m[1] === '1.02' ? '1.02' : '1.00';
+        }
         $r = $provider->cancelar($this->emitente, $this->certPara($provider), $identificador, $justificativa, $this->ambiente, $extras);
 
         // guarda o XML do evento de cancelamento junto dos autorizados (obrigação de 5 anos)

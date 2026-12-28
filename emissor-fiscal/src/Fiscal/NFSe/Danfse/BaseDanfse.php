@@ -28,7 +28,7 @@ abstract class BaseDanfse implements DanfseRenderer
             return $r && isset($r[0]) ? trim((string) $r[0]) : '';
         };
 
-        $chave = preg_replace('/\D/', '', $g('//n:infNFSe/@Id'));
+        $chave = preg_replace('/^NFS/', '', $g('//n:infNFSe/@Id')); // no 1.02 a chave pode ter letras
 
         return [
             'chave'      => $chave,

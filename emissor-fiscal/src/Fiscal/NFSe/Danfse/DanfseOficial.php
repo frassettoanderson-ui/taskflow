@@ -43,7 +43,7 @@ final class DanfseOficial extends BaseDanfse
         $vDps = "{$dps}/n:valores";
         $vNf = "{$inf}/n:valores";
 
-        $chave = preg_replace('/\D/', '', $g("{$inf}/@Id"));
+        $chave = preg_replace('/^NFS/', '', $g("{$inf}/@Id")); // no 1.02 a chave pode ter letras
         $cancelada = !empty($extra['cancelada']);
         $teste = $g("{$dps}/n:tpAmb") === '2';
 
@@ -122,6 +122,13 @@ final class DanfseOficial extends BaseDanfse
         $vTotIbsCbs = $temIbsCbs ? (float) $g("{$inf}/n:IBSCBS/n:totCIBS/n:gIBS/n:vIBSTot") + (float) $g("{$inf}/n:IBSCBS/n:totCIBS/n:gCBS/n:vCBS") : 0.0;
         $vLiqIbsCbs = $temIbsCbs ? (float) $g("{$inf}/n:IBSCBS/n:totCIBS/n:vTotNF") : 0.0;
 
+        // Leiaute 1.02 (NT 008 v1.03): sem o grupo IBS/CBS, "líquido + IBS/CBS" repete o valor líquido
+        $fin = $g("{$dps}/n:finNFSe");
+        if ($fin !== '' && !$temIbsCbs) {
+            $vLiqIbsCbs = (float) $vLiq;
+        }
+        $finalidade = ['0' => 'NFS-e regular', '1' => 'NFS-e de crédito', '2' => 'NFS-e de débito'][$fin] ?? '-';
+
         // ── informações complementares
         $compl = [];
         $pFed = $g("{$vDps}/n:trib/n:totTrib/n:pTotTrib/n:pTotTribFed");
@@ -186,7 +193,7 @@ final class DanfseOficial extends BaseDanfse
             $linha('<td colspan="3" class="grande"><div class="l l7">CHAVE DE ACESSO DA NFS-e</div><div class="v">' . $this->e($chave) . '</div></td>', $qrCel)
             . $linha($c('NÚMERO DA NFS-e', $g("{$inf}/n:nNFSe"), 1, 'l7'), $c('COMPETÊNCIA DA NFS-e', $this->dia($g("{$dps}/n:dCompet")), 1, 'l7'), $c('DATA E HORA DA EMISSÃO DA NFS-e', $this->dataBr($g("{$inf}/n:dhProc")), 1, 'l7'))
             . $linha($c('NÚMERO DA DPS', $g("{$dps}/n:nDPS"), 1, 'l7'), $c('SÉRIE DA DPS', $g("{$dps}/n:serie"), 1, 'l7'), $c('DATA E HORA DA EMISSÃO DA DPS', $this->dataBr($g("{$dps}/n:dhEmi")), 1, 'l7'))
-            . $linha($c('EMITENTE DA NFS-e', $emitente, 1, 'l7 cinza'), $c('SITUAÇÃO DA NFS-e', $situacao, 1, 'l7'), $c('FINALIDADE', '-', 1, 'l7'))
+            . $linha($c('EMITENTE DA NFS-e', $emitente, 1, 'l7 cinza'), $c('SITUAÇÃO DA NFS-e', $situacao, 1, 'l7'), $c('FINALIDADE', $finalidade, 1, 'l7'))
             ,
             false,
             'topo'
@@ -210,7 +217,8 @@ final class DanfseOficial extends BaseDanfse
         } else {
             $html .= '<table class="g tr">' . self::COLS . '<tr><td colspan="4" class="aviso">TOMADOR DA OPERAÇÃO NÃO IDENTIFICADO NA NFS-e</td></tr></table>';
         }
-        $html .= '<table class="g tr">' . self::COLS . '<tr><td colspan="4" class="aviso">DESTINATÁRIO DA OPERAÇÃO NÃO IDENTIFICADO NA NFS-e</td></tr></table>';
+        $html .= '<table class="g tr">' . self::COLS . '<tr><td colspan="4" class="aviso">'
+            . ($temToma && $g("{$dps}/n:indDest") === '0' ? 'O DESTINATÁRIO É O PRÓPRIO TOMADOR/ADQUIRENTE DA OPERAÇÃO' : 'DESTINATÁRIO DA OPERAÇÃO NÃO IDENTIFICADO NA NFS-e') . '</td></tr></table>';
         $html .= '<table class="g tr">' . self::COLS . '<tr><td colspan="4" class="aviso">INTERMEDIÁRIO DA OPERAÇÃO NÃO IDENTIFICADO NA NFS-e</td></tr></table>';
 
         // serviço
@@ -240,7 +248,7 @@ final class DanfseOficial extends BaseDanfse
         );
 
         // IBS/CBS (reforma tributária; sem o grupo, tudo "-")
-        $html .= $bloco(
+        $html .= $temIbsCbs ? $this->blocoIbsCbs($g, $bloco, $linha, $c, $t) : $bloco(
             $linha($t('TRIBUTAÇÃO IBS/CBS'), $c('CST / cClassTrib', '- / -'), $c('Indicador de Operação / Código IBGE Incidência / Município Incidência / Sigla UF', '- / - / - / -', 2))
             . $linha($c('Exclusões e Reduções da Base de Cálculo', 'R$ 0,00'), $c('Base de Cálculo Após Exclusões e Reduções', '-'), $c('Red. Alíquota IBS / Red. Alíquota CBS', '- / - / -'), $c('Alíquota - IBS UF / IBS Mun', '- / -'))
             . $linha($c('Aliq. Efetiva Municipal - IBS', '-'), $c('Valor Apurado Municipal - IBS', '-'), $c('Aliq. Efetiva Estadual - IBS', '-'), $c('Valor Apurado Estadual - IBS', '-'))
@@ -271,6 +279,33 @@ final class DanfseOficial extends BaseDanfse
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
         return $dompdf->output();
+    }
+
+    /** Quadro IBS/CBS preenchido com o que a Sefin calculou (NT 008 v1.03, campos do item 3). */
+    private function blocoIbsCbs(\Closure $g, \Closure $bloco, \Closure $linha, \Closure $c, \Closure $t): string
+    {
+        $nf = '//n:infNFSe/n:IBSCBS';
+        $dps = '//n:infDPS';
+        $d = fn (string $v) => $v === '' ? '-' : $v;
+        $rs = fn (string $x) => ($v = $g($x)) === '' ? '-' : 'R$ ' . $this->moeda((float) $v);
+        $p = fn (string $x) => ($v = $g($x)) === '' ? '-' : $this->pct($v) . '%';
+        $cMun = $g("{$nf}/n:cLocalidadeIncid");
+        [$mun, $uf] = $this->municipio($cMun);
+        // ajustes da base: a soma vai sem sinal (NT 008)
+        $ajustes = abs((float) $g("{$dps}/n:valores/n:vDescCondIncond/n:vDescIncond") + (float) $g("{$nf}/n:valores/n:vCalcAjusteBCIBSCBS")
+            + (float) $g('//n:infNFSe/n:valores/n:vISSQN') + (float) $g("{$dps}/n:valores/n:trib/n:tribFed/n:piscofins/n:vPis")
+            + (float) $g("{$dps}/n:valores/n:trib/n:tribFed/n:piscofins/n:vCofins") + (float) $g("{$dps}/n:valores/n:vAjusteBC/n:vAjusteBCIBSCBSComExt"));
+        return $bloco(
+            $linha($t('TRIBUTAÇÃO IBS/CBS'), $c('CST / cClassTrib', $d($g("{$dps}/n:IBSCBS/n:valores/n:trib/n:CST")) . ' / ' . $d($g("{$dps}/n:IBSCBS/n:valores/n:trib/n:cClassTrib"))),
+                $c('Indicador de Operação / Código IBGE Incidência / Município Incidência / Sigla UF', $d($g("{$dps}/n:IBSCBS/n:cIndOp")) . ' / ' . $d($cMun) . ' / ' . $d($g("{$nf}/n:xLocalidadeIncid") ?: $mun) . ' / ' . $d($uf), 2))
+            . $linha($c('Ajustes da Base de Cálculo', 'R$ ' . $this->moeda($ajustes)), $c('Base de Cálculo Após Ajustes', $rs("{$nf}/n:valores/n:vBC")),
+                $c('Red. Alíquota IBS / Red. Alíquota CBS', $p("{$nf}/n:valores/n:uf/n:pRedAliqUF") . ' / ' . $p("{$nf}/n:valores/n:mun/n:pRedAliqMun") . ' / ' . $p("{$nf}/n:valores/n:fed/n:pRedAliqCBS")),
+                $c('Alíquota - IBS UF / IBS Mun', $p("{$nf}/n:valores/n:uf/n:pIBSUF") . ' / ' . $p("{$nf}/n:valores/n:mun/n:pIBSMun")))
+            . $linha($c('Aliq. Efetiva Municipal - IBS', $p("{$nf}/n:valores/n:mun/n:pAliqEfetMun")), $c('Valor Apurado Municipal - IBS', $rs("{$nf}/n:totCIBS/n:gIBS/n:gIBSMunTot/n:vIBSMun")),
+                $c('Aliq. Efetiva Estadual - IBS', $p("{$nf}/n:valores/n:uf/n:pAliqEfetUF")), $c('Valor Apurado Estadual - IBS', $rs("{$nf}/n:totCIBS/n:gIBS/n:gIBSUFTot/n:vIBSUF")))
+            . $linha($c('Valor Total Apurado - IBS', $rs("{$nf}/n:totCIBS/n:gIBS/n:vIBSTot")), $c('Alíquota - CBS', $p("{$nf}/n:valores/n:fed/n:pCBS")),
+                $c('Alíquota Efetiva - CBS', $p("{$nf}/n:valores/n:fed/n:pAliqEfetCBS")), $c('Valor Total Apurado - CBS', $rs("{$nf}/n:totCIBS/n:gCBS/n:vCBS")))
+        );
     }
 
     private const COLS = '<colgroup><col style="width:144.6pt"><col style="width:144.5pt"><col style="width:144.6pt"><col style="width:144.6pt"></colgroup>';

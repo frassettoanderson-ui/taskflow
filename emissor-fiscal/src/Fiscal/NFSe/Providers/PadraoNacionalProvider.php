@@ -27,6 +27,9 @@ use NFePHP\Common\Signer;
 final class PadraoNacionalProvider implements NFSeProvider
 {
     private const BASE_PRODUCAO = 'https://sefin.nfse.gov.br/sefinnacional';
+    /** Leiaute 1.02 (NT 009): em produção tem endpoint próprio, que só aceita 1.02; o antigo só aceita até 1.01. */
+    private const BASE_PRODUCAO_102 = 'https://sefin.nfse.gov.br/v2';
+    /** A produção restrita (testes) só aceita 1.02 (E1235), no mesmo endereço de sempre. */
     private const BASE_HOMOLOG  = 'https://sefin.producaorestrita.nfse.gov.br/sefinnacional';
 
     public function nome(): string
@@ -44,13 +47,14 @@ final class PadraoNacionalProvider implements NFSeProvider
         $numero = (int) ($payload['numero'] ?? 1); // idealmente vem do Contador (ver NFSeService)
         $serie = (int) ($payload['serie'] ?? 1);
 
-        $dps = $this->montarDPS($emitente, $payload, $ambiente, $numero, $serie);
+        $leiaute = $this->leiaute($emitente, $ambiente);
+        $dps = $this->montarDPS($emitente, $payload, $ambiente, $numero, $serie, $leiaute);
         $assinado = Signer::sign($cert, $dps, 'infDPS', 'Id');
         $assinado = $this->normalizarXml($assinado);
         \App\Support\RegistroEnvios::enviado("nfse-dps-{$serie}-{$numero}", $assinado); // a DPS legível, antes do envio
 
         $gzB64 = base64_encode(gzencode($assinado));
-        $resp = $this->request($cert, 'POST', '/nfse', $ambiente, ['dpsXmlGZipB64' => $gzB64]);
+        $resp = $this->request($cert, 'POST', '/nfse', $ambiente, ['dpsXmlGZipB64' => $gzB64], $leiaute);
 
         $body = json_decode($resp['body'], true) ?: [];
 
@@ -78,7 +82,7 @@ final class PadraoNacionalProvider implements NFSeProvider
 
     public function consultar(Emitente $emitente, ?Certificate $cert, string $identificador, int $ambiente): array
     {
-        $resp = $this->request($cert, 'GET', '/nfse/' . rawurlencode($identificador), $ambiente);
+        $resp = $this->request($cert, 'GET', '/nfse/' . rawurlencode($identificador), $ambiente, null, $this->leiaute($emitente, $ambiente));
         $body = json_decode($resp['body'], true) ?: [];
         $nfseXml = isset($body['nfseXmlGZipB64'])
             ? gzdecode(base64_decode($body['nfseXmlGZipB64']))
@@ -101,17 +105,22 @@ final class PadraoNacionalProvider implements NFSeProvider
     ): array {
         // Cancelamento = EVENTO e101101 (pedido de registro de evento): monta o
         // pedRegEvento -> assina infPedReg -> gzip/base64 -> POST /nfse/{chave}/eventos.
-        $chave = $this->soDigitos($identificador);
-        if (strlen($chave) !== 50) {
-            throw new \InvalidArgumentException('Chave de acesso da NFS-e inválida (50 dígitos).');
+        // No 1.02 a chave pode ter letras (CNPJ alfanumérico e o código aleatório de 4 posições).
+        $chave = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $identificador) ?? '');
+        if (!preg_match('/^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/', $chave)) {
+            throw new \InvalidArgumentException('Chave de acesso da NFS-e inválida (50 posições).');
         }
+        // O evento segue o leiaute da NOTA (o serviço lê do XML guardado); sem isso, o do emitente.
+        $leiaute = $ambiente === 1 && in_array($extras['leiaute_nota'] ?? '', ['1.00', '1.02'], true)
+            ? $extras['leiaute_nota']
+            : $this->leiaute($emitente, $ambiente);
         // cMotivo: 1 = erro na emissão, 2 = serviço não prestado, 9 = outros
         $cMotivo = (int) ($extras['codigo_motivo'] ?? 1);
         if (!in_array($cMotivo, [1, 2, 9], true)) {
             throw new \InvalidArgumentException('codigo_motivo inválido (1 erro na emissão, 2 serviço não prestado, 9 outros).');
         }
 
-        $pedido = $this->montarPedidoCancelamento($emitente, $chave, $cMotivo, $justificativa, $ambiente);
+        $pedido = $this->montarPedidoCancelamento($emitente, $chave, $cMotivo, $justificativa, $ambiente, $leiaute);
         $assinado = $this->normalizarXml(Signer::sign($cert, $pedido, 'infPedReg', 'Id'));
 
         $resp = $this->request($cert, 'POST', '/nfse/' . $chave . '/eventos', $ambiente, [
@@ -144,14 +153,14 @@ final class PadraoNacionalProvider implements NFSeProvider
      * ⚠️ VERIFICAR EM HOMOLOGAÇÃO: formato do Id ("PRE" + chave(50) + tpEvento(6)
      * + nPedRegEvento(3)) e nome do campo do JSON (pedidoRegistroEventoXmlGZipB64).
      */
-    private function montarPedidoCancelamento(Emitente $e, string $chave, int $cMotivo, string $justificativa, int $ambiente): string
+    private function montarPedidoCancelamento(Emitente $e, string $chave, int $cMotivo, string $justificativa, int $ambiente, string $leiaute = '1.00'): string
     {
         $id = 'PRE' . $chave . '101101'; // 14/12/2026: o esquema nacional não aceita o nPedRegEvento no Id
         $xMotivo = htmlspecialchars(mb_substr(trim($justificativa), 0, 255), ENT_XML1);
 
         return <<<XML
 <?xml version="1.0" encoding="UTF-8"?>
-<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">
+<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="{$leiaute}">
   <infPedReg Id="{$id}">
     <tpAmb>{$ambiente}</tpAmb>
     <verAplic>emissor-fiscal-1.0</verAplic>
@@ -175,7 +184,8 @@ XML;
         array $p,
         int $ambiente,
         int $numero,
-        int $serie
+        int $serie,
+        string $leiaute = '1.00'
     ): string {
         $serv = $p['servico'] ?? [];
         $toma = $p['tomador'] ?? [];
@@ -189,6 +199,10 @@ XML;
         // NBS (opcional no leiaute 1.00/1.01): 9 dígitos, depois de xDescServ. Sem ela (ou inválida) a tag não vai.
         $nbs = $this->soDigitos((string) ($serv['nbs'] ?? ''));
         $tagNbs = strlen($nbs) === 9 ? "\n        <cNBS>{$nbs}</cNBS>" : '';
+
+        // no 1.02 a NBS vem ANTES da descrição; no 1.00, depois
+        $tagDesc = "<xDescServ>{$descServ}</xDescServ>";
+        $tagServ = $leiaute === '1.02' && $tagNbs !== '' ? "<cNBS>{$nbs}</cNBS>\n        {$tagDesc}" : $tagDesc . $tagNbs;
 
         // Informações complementares (opcional, até 2000): o leiaute não aceita quebra de linha aqui. Sem texto a tag não vai.
         $infCompl = $this->textoNacional((string) ($serv['informacoes_complementares'] ?? ''), 2000);
@@ -214,6 +228,8 @@ XML;
                 . "<pTotTribEst>{$pct('pct_tributos_est')}</pTotTribEst>"
                 . "<pTotTribMun>{$pct('pct_tributos_mun')}</pTotTribMun>"
                 . '</pTotTrib></totTrib>';
+        } elseif ($opSimpNac === 2 && $leiaute === '1.02') {
+            $tagTotTrib = '<totTrib><indTotTrib>0</indTotTrib></totTrib>'; // MEI não pode informar pTotTribSN (E0710)
         } else {
             $pSN = number_format((float) ($serv['pct_tributos_sn'] ?? 0), 2, '.', '');
             $tagTotTrib = "<totTrib><pTotTribSN>{$pSN}</pTotTribSN></totTrib>";
@@ -229,9 +245,20 @@ XML;
 
         $tomadorTag = $this->montarTomador($toma, $ambiente);
 
+        // Inscrição municipal do prestador: só quando o emitente pede (`nfse_im`). O município com cadastro no
+        // CNC exige (E0116); sem cadastro, a Sefin recusa se for informada (E0120).
+        $im = htmlspecialchars(trim($e->nfseIm), ENT_XML1);
+        $tagIm = $im !== '' ? "\n      <IM>{$im}</IM>" : '';
+
+        // Leiaute 1.02 (NT 009): finalidade 0 = nota regular; indDest 0 = o destinatário é o próprio tomador.
+        // No 1.00 nenhuma destas tags vai e a DPS é idêntica à de sempre.
+        $ibscbs = $this->grupoIbsCbs($serv, $leiaute, $tagNbs !== '');
+        $tagFin = $leiaute === '1.02' ? "\n    <finNFSe>0</finNFSe>" : '';
+        $tagIndDest = $leiaute === '1.02' ? "\n    <indDest>0</indDest>" : '';
+
         return <<<XML
 <?xml version="1.0" encoding="UTF-8"?>
-<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">
+<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="{$leiaute}">
   <infDPS Id="{$id}">
     <tpAmb>{$ambiente}</tpAmb>
     <dhEmi>{$this->agora()}</dhEmi>
@@ -239,22 +266,22 @@ XML;
     <serie>{$serie}</serie>
     <nDPS>{$numero}</nDPS>
     <dCompet>{$this->hoje()}</dCompet>
-    <tpEmit>1</tpEmit>
+    <tpEmit>1</tpEmit>{$tagFin}
     <cLocEmi>{$cLocEmi}</cLocEmi>
     <prest>
-      <CNPJ>{$e->cnpj}</CNPJ>
+      <CNPJ>{$e->cnpj}</CNPJ>{$tagIm}
       <regTrib>
         <opSimpNac>{$opSimpNac}</opSimpNac>
         {$tagRegApSN}
         <regEspTrib>0</regEspTrib>
       </regTrib>
     </prest>
-    {$tomadorTag}
+    {$tomadorTag}{$tagIndDest}
     <serv>
       <locPrest><cLocPrestacao>{$cLocPrest}</cLocPrestacao></locPrest>
       <cServ>
         <cTribNac>{$cTribNac}</cTribNac>
-        <xDescServ>{$descServ}</xDescServ>{$tagNbs}
+        {$tagServ}
       </cServ>{$tagInfCompl}
     </serv>
     <valores>
@@ -266,9 +293,57 @@ XML;
         </tribMun>
         {$tagTotTrib}
       </trib>
-    </valores>
+    </valores>{$ibscbs}
   </infDPS>
 </DPS>
+XML;
+    }
+
+    /**
+     * Leiaute da DPS: '1.00' (o de sempre) ou '1.02' (NT 009), por emitente (`nfse_leiaute`).
+     * O ambiente de testes do governo só aceita 1.02, então em homologação é sempre ele.
+     */
+    private function leiaute(Emitente $e, int $ambiente): string
+    {
+        return $ambiente !== 1 || $e->nfseLeiaute === '1.02' ? '1.02' : '1.00';
+    }
+
+    /**
+     * Grupo IBS/CBS da DPS (opcional): `servico.ibscbs` = {cst, cclasstrib, cindop}. Os valores e as alíquotas
+     * quem calcula é a Sefin. A classificação é decisão fiscal de quem emite: aqui nada é escolhido por padrão.
+     */
+    private function grupoIbsCbs(array $serv, string $leiaute, bool $temNbs): string
+    {
+        $i = $serv['ibscbs'] ?? null;
+        if (!is_array($i) || $i === []) {
+            return '';
+        }
+        if ($leiaute !== '1.02') {
+            throw new \InvalidArgumentException('IBS/CBS na NFS-e só no leiaute 1.02 (ligue nfse_leiaute = 1.02 no emitente).');
+        }
+        $cst = $this->soDigitos((string) ($i['cst'] ?? ''));
+        $class = $this->soDigitos((string) ($i['cclasstrib'] ?? ''));
+        $indOp = $this->soDigitos((string) ($i['cindop'] ?? ''));
+        if (strlen($cst) !== 3 || strlen($class) !== 6 || !str_starts_with($class, $cst)) {
+            throw new \InvalidArgumentException('IBS/CBS: informe cst (3 dígitos) e cclasstrib (6 dígitos, começando pelo CST).');
+        }
+        if ($indOp !== '' && strlen($indOp) !== 6) {
+            throw new \InvalidArgumentException('IBS/CBS: cindop deve ter 6 dígitos.');
+        }
+        if (!$temNbs) {
+            throw new \InvalidArgumentException('IBS/CBS exige o código NBS do serviço (regra E0322).');
+        }
+        $tagIndOp = $indOp !== '' ? "\n      <cIndOp>{$indOp}</cIndOp>" : '';
+        return <<<XML
+
+    <IBSCBS>{$tagIndOp}
+      <valores>
+        <trib>
+          <CST>{$cst}</CST>
+          <cClassTrib>{$class}</cClassTrib>
+        </trib>
+      </valores>
+    </IBSCBS>
 XML;
     }
 
@@ -325,9 +400,9 @@ XML;
      * Requisição REST com o certificado do emitente como certificado de cliente (mTLS).
      * @return array{status:int,body:string}
      */
-    private function request(Certificate $cert, string $metodo, string $caminho, int $ambiente, ?array $json = null): array
+    private function request(Certificate $cert, string $metodo, string $caminho, int $ambiente, ?array $json = null, string $leiaute = '1.00'): array
     {
-        $base = $ambiente === 1 ? self::BASE_PRODUCAO : self::BASE_HOMOLOG;
+        $base = $ambiente !== 1 ? self::BASE_HOMOLOG : ($leiaute === '1.02' ? self::BASE_PRODUCAO_102 : self::BASE_PRODUCAO);
 
         // Escreve cert + chave privada em PEM temporário para o mTLS do cURL.
         $pem = tempnam(sys_get_temp_dir(), 'nfse_') . '.pem';

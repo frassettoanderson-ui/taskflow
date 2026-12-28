@@ -76,6 +76,10 @@ final class EmitenteAdminService
             'ambiente' => in_array((int) ($d['ambiente'] ?? 0), [1, 2], true) ? (int) $d['ambiente'] : null,
             // NFS-e por procuração (certificado da contabilidade); ausente = volta ao certificado próprio
             'nfse_procurador' => preg_replace('/\D/', '', (string) ($d['nfse_procurador'] ?? '')),
+            // leiaute da NFS-e Nacional em produção: só '1.02' (NT 009) ou '1.00' (o de sempre)
+            'nfse_leiaute' => in_array($d['nfse_leiaute'] ?? '', ['1.00', '1.02'], true) ? $d['nfse_leiaute'] : null,
+            // inscrição municipal na DPS nacional (só município com cadastro no CNC)
+            'nfse_im' => trim((string) ($d['nfse_im'] ?? '')),
             // DANFE com nome fantasia em destaque: só quem manda true liga (quem não manda fica no padrão)
             'danfe_fantasia' => !empty($d['danfe_fantasia']) ? true : null,
         ], fn ($v) => $v !== '' && $v !== null);
@@ -83,7 +87,7 @@ final class EmitenteAdminService
         // preserva cert_password/csc/ambiente/dados IPM antigos se não vieram agora (update parcial)
         $this->mutarJson($this->emitentesPath(), function (array $atual) use ($cnpj, $registro): array {
             $anterior = $atual[$cnpj] ?? [];
-            foreach (['cert_password', 'csc', 'nfse_senha', 'ambiente', 'ipm_subdominio', 'municipio_tom'] as $segredo) {
+            foreach (['cert_password', 'csc', 'nfse_senha', 'ambiente', 'ipm_subdominio', 'municipio_tom', 'nfse_leiaute', 'nfse_im'] as $segredo) {
                 if (empty($registro[$segredo]) && !empty($anterior[$segredo])) {
                     $registro[$segredo] = $anterior[$segredo];
                 }

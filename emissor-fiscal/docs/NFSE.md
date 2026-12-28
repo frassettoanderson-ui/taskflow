@@ -51,8 +51,21 @@ fala o mesmo **payload normalizado** — quem varia é a tradução interna.
   obrigatórios, o grupo não vai. A Receita confere: E0240 (CEP fora da cidade), E0244/E0245 (cidade x cadastro CNPJ/CPF).
 - `servico.informacoes_complementares` -> `<serv><infoCompl><xInfComp>` (até 2000, sem quebra de linha).
 - Sem esses campos a DPS é idêntica à anterior. Só no Padrão Nacional.
-- ⚠️ Leiaute: mandamos 1.00. A produção restrita já só aceita 1.02 (NT 009: `finNFSe` antes de `cLocEmi`, `indDest` antes
-  de `serv`); a produção mantém o endpoint atual, sem data de desligamento.
+
+## Leiaute 1.02 (NT 009), pronto e DESLIGADO em produção (28/12/2026)
+
+- Chave por emitente: `nfse_leiaute` = `1.02` (vazio/`1.00` = o de sempre). Em produção muda o endereço para
+  `https://sefin.nfse.gov.br/v2` (só aceita 1.02). Voltar = tirar a chave. O ambiente de testes só aceita 1.02, então lá é sempre 1.02.
+- O que muda na DPS: `finNFSe` antes de `cLocEmi`, `indDest` antes de `serv`, NBS ANTES da descrição, MEI com `indTotTrib` (E0710).
+- `servico.ibscbs` = `{cst, cclasstrib, cindop}` (opcional, exige NBS; só no 1.02, senão o motor recusa com aviso). Alíquotas e
+  valores quem calcula é a Sefin. Correlação oficial serviço x NBS x cIndOp x cClassTrib: Anexo VIII v1.02.00. Não há padrão: quem emite decide.
+- `nfse_im` no emitente = inscrição municipal na DPS; só para município com cadastro no CNC (E0116 exige, E0120 proíbe).
+- A chave da NFS-e passa a poder ter LETRAS. O cancelamento segue o leiaute da própria nota (lido do XML guardado).
+- Procurador emite e cancela, mas só consulta nota em que aparece (E2403).
+- Testado no governo (sem valor fiscal, canceladas): Simples, MEI e Simples com IBS/CBS. Regime normal: só esquema oficial;
+  Tubarão pede a inscrição municipal no ambiente de testes (E0116).
+- Prazos do IBS/CBS na NFS-e (Atos Conjuntos RFB/CGIBS 4, 7 e 27/2026): regime normal, serviços em geral da LC 116 = 01/10/2026;
+  Simples fora do regime regular e MEI = 01/03/2027. Até 31/12/2026 a falta não gera rejeição (aviso do CGNFS-e de 07/08/2026).
 
 ## Rota de cancelamento
 
