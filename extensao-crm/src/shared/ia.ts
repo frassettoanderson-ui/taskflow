@@ -1,5 +1,6 @@
-// IA com a chave do próprio usuário (Groq, Gemini ou OpenAI), chamada direto do service worker.
+// IA com a chave do próprio usuário (Groq, Gemini, OpenAI ou Claude), chamada direto do service worker.
 // A IA só escreve rascunhos: o texto vai para o campo de mensagem e a pessoa revisa e envia.
+import Anthropic from '@anthropic-ai/sdk';
 import { MODELO_PADRAO_IA, type ConfigIA, type ProvedorIA } from './dados';
 
 export type AcaoIA = 'corrigir' | 'melhorar' | 'criar' | 'responder' | 'atender';
@@ -76,6 +77,8 @@ export async function chamarIA(cfg: ConfigIA, sistema: string, usuario: string):
   if (!chave) throw new Error('Cadastre a chave da IA em Configurações > IA');
   const modelo = cfg.modelo[provedor]?.trim() || MODELO_PADRAO_IA[provedor];
 
+  if (provedor === 'anthropic') return chamarClaude(chave, modelo, sistema, usuario);
+
   if (provedor === 'gemini') {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
       method: 'POST',
@@ -103,4 +106,34 @@ export async function chamarIA(cfg: ConfigIA, sistema: string, usuario: string):
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error?.message ?? `${provedor} respondeu ${r.status}`);
   return (j?.choices?.[0]?.message?.content ?? '').trim();
+}
+
+/** Modelos que aceitam o fallback automático do servidor quando recusam um pedido. */
+const COM_FALLBACK = /^claude-(fable-5|opus-5|sonnet-5-[56])/;
+/** Modelos da geração 5 aceitam output_config.effort. */
+const COM_ESFORCO = /^claude-(fable|mythos|opus|sonnet|haiku)-5/;
+
+async function chamarClaude(chave: string, modelo: string, sistema: string, usuario: string): Promise<string> {
+  // A chave é do próprio usuário e fica só no navegador dele; por isso o SDK roda no service worker.
+  const cliente = new Anthropic({ apiKey: chave, dangerouslyAllowBrowser: true });
+  try {
+    const r = await cliente.beta.messages.create({
+      model: modelo,
+      max_tokens: 2000,
+      system: sistema,
+      messages: [{ role: 'user', content: usuario }],
+      // Mensagem curta de WhatsApp: esforço baixo responde mais rápido e gasta menos.
+      ...(COM_ESFORCO.test(modelo) ? { output_config: { effort: 'low' as const } } : {}),
+      ...(COM_FALLBACK.test(modelo) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+    });
+    if (r.stop_reason === 'refusal') throw new Error('O Claude recusou responder esta mensagem.');
+    return r.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim();
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('Chave do Claude inválida. Confira em platform.claude.com.');
+    if (e instanceof Anthropic.PermissionDeniedError) throw new Error('A chave do Claude não tem permissão para este modelo.');
+    if (e instanceof Anthropic.NotFoundError) throw new Error(`Modelo "${modelo}" não encontrado no Claude.`);
+    if (e instanceof Anthropic.RateLimitError) throw new Error('Limite de uso do Claude atingido. Tente de novo em instantes.');
+    if (e instanceof Anthropic.APIError) throw new Error(`Claude respondeu ${e.status ?? ''}: ${e.message}`);
+    throw e;
+  }
 }

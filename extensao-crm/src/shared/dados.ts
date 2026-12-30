@@ -70,7 +70,7 @@ export interface RegistroWebhook {
   corpo: unknown;
 }
 
-export type ProvedorIA = 'groq' | 'gemini' | 'openai';
+export type ProvedorIA = 'groq' | 'gemini' | 'openai' | 'anthropic';
 
 export interface ConfigIA {
   provedor: ProvedorIA;
@@ -85,6 +85,7 @@ export const MODELO_PADRAO_IA: Record<ProvedorIA, string> = {
   groq: 'llama-3.3-70b-versatile',
   gemini: 'gemini-3.1-flash-lite',
   openai: 'gpt-5-nano',
+  anthropic: 'claude-opus-5-6',
 };
 
 export interface Negocio {

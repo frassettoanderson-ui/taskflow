@@ -10,6 +10,7 @@ const PROVEDORES: { id: ProvedorIA; nome: string; ajuda: string }[] = [
   { id: 'groq', nome: 'Groq', ajuda: 'Grátis com limite diário. Chave em console.groq.com (começa com gsk_).' },
   { id: 'gemini', nome: 'Gemini', ajuda: 'Chave em aistudio.google.com (formatos AIza... ou AQ...).' },
   { id: 'openai', nome: 'OpenAI', ajuda: 'Chave em platform.openai.com (começa com sk-). Pago por uso.' },
+  { id: 'anthropic', nome: 'Claude (Anthropic)', ajuda: 'Chave em platform.claude.com, em API keys (começa com sk-ant-). Pago por uso.' },
 ];
 
 export function AbaIA() {

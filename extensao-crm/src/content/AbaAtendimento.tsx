@@ -159,7 +159,7 @@ export function AbaAtendimento() {
               <p>Depois da saudação, a IA lê a conversa e responde dúvidas do cliente usando só o que você escrever aqui. Quando não souber, ela avisa o cliente que vai chamar alguém e você recebe uma notificação.</p>
             </header>
             <Interruptor ligado={r.iaAtiva} aoMudar={(v) => set({ iaAtiva: v })} rotulo="IA respondendo os clientes" descricao="Também dá para ligar e desligar pelo robô na barra de cima." />
-            {!temChave && <p className="atend__alerta">A IA ainda não tem chave. Cadastre na aba IA (Gemini, Groq ou OpenAI) antes de ligar.</p>}
+            {!temChave && <p className="atend__alerta">A IA ainda não tem chave. Cadastre na aba IA (Gemini, Groq, OpenAI ou Claude) antes de ligar.</p>}
 
             <label className="campo campo--largo">
               <span>O que a IA precisa saber (o que pode responder, preços, horários, quando chamar a equipe)</span>

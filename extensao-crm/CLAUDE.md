@@ -2,7 +2,7 @@
 
 Extensão MV3 com **código próprio**, inspirada na WaSpeed (que é usada hoje, modificada, em `../waspeed-7.4.3.80/`).
 Mesma ideia da migração Doma → HolyTech: reescrever os recursos, não remendar o build de terceiro.
-IA com chave própria (Groq/Gemini/OpenAI): rascunhos nos editores e, desde a v0.6.0, atendimento automático (ver abaixo).
+IA com chave própria (Groq/Gemini/OpenAI/Claude): rascunhos nos editores e, desde a v0.6.0, atendimento automático (ver abaixo).
 
 ## Stack
 - TypeScript + React 18, empacotado com **esbuild** (`build.mjs`) em `dist/`.
@@ -63,6 +63,9 @@ Assinatura em TODAS as mensagens de texto, inclusive as digitadas no WhatsApp (s
 - Ficha: campos salvam enquanto digita (`EntradaAuto`), inclusive ao trocar de conversa.
 - Variáveis com nomes simples ("Primeiro nome", "Bom dia / Boa tarde").
 - Bug corrigido (v0.6.1): prompt antigo fazia a IA responder [SEM_RESPOSTA] a "oi" quando já tinha havido cumprimento.
+
+## v0.8.0 (29/12/2026): Claude como provedor
+Provedor `anthropic` na aba IA, pelo SDK oficial `@anthropic-ai/sdk` no service worker (`dangerouslyAllowBrowser`, a chave é do próprio usuário). Padrão `claude-opus-5-6`, esforço `low`, fallback automático do servidor quando o modelo recusa. Erros de chave/limite em português (`chamarClaude` em `src/shared/ia.ts`).
 
 ## Testes
 - `npm test`: 23 cenários do atendimento automático rodando o código real contra um WhatsApp simulado (`testes/simulador.ts`, `testes/atendimento.teste.ts`).
